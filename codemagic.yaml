@@ -6,7 +6,9 @@ workflows:
     environment:
       groups:
         - app_env # API_BASE_URL, definido en Codemagic (no en el repo)
-      flutter: stable
+      # Misma versión que en local: con "stable" Codemagic usa una más nueva
+      # que marca obsoleto package:flutter/material.dart y rompe el análisis.
+      flutter: 3.47.0
       xcode: latest
       cocoapods: default
     scripts:
