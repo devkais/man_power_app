@@ -171,7 +171,7 @@ allí y aquí también: cada módulo tiene la que necesita.
 
 ```text
 man_power_app/
-├── android/                 Proyecto nativo Android (MainActivity: canal del actualizador)
+├── android/                 Proyecto nativo Android (MainActivity: canal del actualizador y márgenes de las barras)
 ├── ios/                     Proyecto nativo iOS (AppDelegate: canal de apariencia)
 ├── assets/images/           Logos de KAIS (claro y oscuro)
 ├── lib/
@@ -208,7 +208,7 @@ man_power_app/
 │       └── vacaciones/
 ├── packages/
 │   └── native_glass_navbar/ Copia local modificada de la barra nativa de iOS
-├── test/                    Pruebas (core/, features/, support/ con el backend falso)
+├── test/                    Pruebas (app/, core/, features/, support/ con el backend falso)
 ├── integration_test/        Prueba de rendimiento en dispositivo
 ├── test_driver/             Driver de la prueba de rendimiento
 ├── tool/                    preparar_release.ps1
@@ -226,12 +226,12 @@ obligación.
 | Módulo | `domain/` | `data/` | `presentation/` | Nota |
 |---|:---:|:---:|:---:|---|
 | `auth` | ✅ | ✅ | ✅ | |
-| `asistencias` | ✅ | ✅ | ✅ | |
-| `vacaciones` | ✅ | ✅ | ✅ | |
+| `asistencias` | ✅ | ✅ | ✅ | API pública en [`public/`](lib/features/asistencias/public/) |
+| `vacaciones` | ✅ | ✅ | ✅ | API pública en [`public/`](lib/features/vacaciones/public/) |
 | `perfil` | ✅ | ✅ | ✅ | Preferencias locales |
 | `actualizacion` | ✅ | ✅ | ✅ | Contratos `PlataformaActualizacion` y `ReleasesRepository` en `domain/`; implementaciones `CanalActualizacion` y `GithubReleasesRepository` en `data/` |
 | `avisos` | compartido | ✅ | ✅ | Su contrato vive en [`shared/domain/avisos/`](lib/shared/domain/avisos/) para que cualquier módulo produzca avisos sin depender de él |
-| `inicio` | — | — | ✅ | Arma su resumen con datos de otros módulos ([`JornadaHoyViewModel`](lib/features/inicio/presentation/jornada_hoy_view_model.dart) combina los de la jornada de hoy; las reglas están en `asistencias/domain/jornada_en_vivo.dart`); si algún día tiene un endpoint propio, tendrá `domain/` y `data/` |
+| `inicio` | — | — | ✅ | Arma su resumen con datos de otros módulos ([`JornadaHoyViewModel`](lib/features/inicio/presentation/jornada_hoy_view_model.dart) combina los de la jornada de hoy; las reglas están en `asistencias/domain/jornada_en_vivo.dart` y se usan desde `asistencias/public/`); si algún día tiene un endpoint propio, tendrá `domain/` y `data/` |
 
 ### 3.5. Arranque
 
@@ -751,6 +751,13 @@ carga, vacío y error, y el comportamiento de Android e iOS.
   paquete. Ver [Agregar una pestaña](#125-agregar-una-pestaña).
 - La mascota flota sobre la última pestaña (Perfil), alineada al borde
   derecho.
+- **Android, botones del sistema:** la app dibuja detrás de las barras del
+  sistema (`edgeToEdge`) y la barra propia reserva su margen con `SafeArea`.
+  En Android 10 (EMUI) ese margen podía quedarse en 0 tras bloquear la
+  pantalla, y la barra quedaba debajo de atrás / inicio / recientes.
+  `MainActivity.onWindowFocusChanged` vuelve a pedir los márgenes cada vez
+  que la app recupera el foco. Al tocar la barra o el `edgeToEdge`, prueba
+  bloquear y desbloquear el teléfono con la app abierta.
 - La apariencia (sistema, claro u oscuro) se comunica a iOS por el canal
   `kais/appearance` ([`native_appearance.dart`](lib/core/platform/native_appearance.dart)
   y `ios/Runner/AppDelegate.swift`), porque la barra nativa sigue el estilo
@@ -762,6 +769,7 @@ carga, vacío y error, y el comportamiento de Android e iOS.
 |---|---|---|
 | `kais/appearance` | iOS | Forzar claro u oscuro en las vistas nativas |
 | `kais/actualizacion` | Android | versionCode, ABIs, permiso e instalación del APK, abrir el navegador (`MainActivity.kt`) |
+| `MainActivity.onWindowFocusChanged` | Android | Vuelve a pedir los márgenes de las barras del sistema al recuperar el foco (ver 8.2) |
 | Plugin `native_glass_navbar` | iOS | Barra Liquid Glass |
 
 ---
@@ -1061,7 +1069,7 @@ Antes de agregar una pestaña:
 **Aviso:**
 
 1. En el módulo que lo origina, crea un `Provider.autoDispose<List<Aviso>>`
-   (por ejemplo `features/feriados/presentation/avisos_feriados.dart`) con un
+   (por ejemplo en `features/feriados/presentation/feriados_providers.dart`) con un
    `evento` estable para que no se repita.
 2. Agrega el provider a `fuentesDeAvisos` en
    [`fuentes_de_avisos.dart`](lib/app/avisos/fuentes_de_avisos.dart).
@@ -1104,6 +1112,7 @@ flutter test packages/native_glass_navbar/test
 | Repositorios y stores | Peticiones, JSON, persistencia y migraciones | `test/features/` |
 | ViewModels | Estados, acciones, errores, cambio de sesión, respuestas tardías, con `ProviderContainer` y overrides | `test/features/` |
 | Widgets | Interacción, formularios, estados visuales | `test/features/`, `test/app_flow_test.dart` |
+| Composición en `app/` | Que `app/` conecte lo que `shared/` declara (encabezado, refresco global) | [`test/app/`](test/app/) |
 | Arquitectura | Reglas de dependencias, ciclos entre carpetas, nombres, excepciones y `retry` en las pruebas (ver [niveles](#52-niveles-de-las-reglas)) | [`test/arquitectura_test.dart`](test/arquitectura_test.dart) |
 | Rendimiento | Tiempos de cuadro en un dispositivo real | [`integration_test/rendimiento_test.dart`](integration_test/rendimiento_test.dart) |
 
@@ -1189,6 +1198,7 @@ La pantalla de arranque nativa de iOS se explica en
 | Cambio | Revisar |
 |---|---|
 | Módulo nuevo, patrón nuevo o regla nueva | Este README (secciones 3–6 y 12) |
+| Un módulo crea su `public/` o cambia lo que expone de forma importante | Este README (secciones 3.4 y 5.1) |
 | Endpoint, permiso o manejo de errores | Este README (sección 9) |
 | Variable de entorno, dependencia relevante | Este README (secciones 2 y 6.6) |
 | Aviso, notificación o id nuevo | Este README (sección 10) |
