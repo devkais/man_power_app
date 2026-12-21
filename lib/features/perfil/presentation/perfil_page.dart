@@ -1,8 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../core/notifications/local_notifications.dart';
-
 import '../../../core/config/app_info.dart';
 import '../../../core/extensions/context_extensions.dart';
 import '../../../core/theme/tokens/app_spacing.dart';
@@ -12,19 +10,18 @@ import '../../../shared/presentation/empleado_header.dart';
 import '../../../shared/presentation/mascota/mascota_avatar.dart';
 import '../../../shared/presentation/mascota/mascota_interactiva.dart';
 import '../../../shared/presentation/mascota/vuelo_mascota.dart';
-import '../../asistencias/domain/asistencia.dart';
-import '../../asistencias/presentation/asistencias_providers.dart';
-import '../../asistencias/presentation/widgets/tramos_del_dia.dart';
 import '../../actualizacion/presentation/actualizacion_providers.dart';
+import '../../actualizacion/presentation/actualizacion_view_model.dart';
 import '../../actualizacion/presentation/actualizar_sheet.dart';
+import '../../asistencias/public/domain.dart';
+import '../../asistencias/public/providers.dart';
 import '../../auth/domain/usuario.dart';
-import '../../auth/presentation/auth_controller.dart';
+import '../../auth/presentation/auth_view_model.dart';
 import '../../avisos/presentation/avisos_providers.dart';
 import '../../avisos/presentation/bandeja_sheet.dart';
-import '../../vacaciones/presentation/vacaciones_providers.dart';
-import '../domain/recordatorios.dart';
-import 'perfil_providers.dart';
+import '../../vacaciones/public/providers.dart';
 import 'recordatorios_sync.dart';
+import 'recordatorios_view_model.dart';
 
 class PerfilPage extends ConsumerWidget {
   const PerfilPage({super.key});
@@ -67,10 +64,10 @@ class _Encabezado extends ConsumerWidget {
     final colors = context.colors;
     final variant = colors.onSurfaceVariant;
     final disponibles = ref.watch(
-      vacacionesProvider.select((v) => v.value?.saldo?.saldo),
+      vacacionesViewModelProvider.select((v) => v.value?.saldo?.saldo),
     );
     final marcas = ref.watch(marcacionesHoyProvider).value?.total;
-    final subtitulo = ref.watch(subtituloEmpleadoProvider);
+    final subtitulo = ref.watch(datosEmpleadoProvider).subtitulo;
     final entrada = hoy?.entradaEsperada;
     final salida = hoy?.salidaEsperada;
 
@@ -220,34 +217,25 @@ class _RecordatoriosSection extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final recordatorios = ref.watch(recordatoriosProvider).value;
+    final recordatorios = ref.watch(recordatoriosViewModelProvider).value;
     if (recordatorios == null) return const SizedBox.shrink();
-    final controller = ref.read(recordatoriosProvider.notifier);
+    final vm = ref.read(recordatoriosViewModelProvider.notifier);
 
     final tramos =
         ref.watch(tramosReferenciaProvider).value ?? const <TramoJornada>[];
     final aviso = horaAvisoEntrada(tramos, hoy?.entradaEsperada);
     final pausa = pausaEntreTramos(tramos);
     final almuerzo = pausa == null ? null : Fmt.timeRange(pausa.$1, pausa.$2);
+    final puedenRetrasarse = ref.watch(avisosPuedenRetrasarseProvider);
 
-    final notificaciones = ref.read(localNotificationsProvider);
-    // Solo entrada y almuerzo dependen de la hora; el de vacaciones no.
-    final conHora = recordatorios.entradaManana || recordatorios.almuerzo;
-    final sinExactos =
-        conHora && ref.watch(avisosExactosProvider).value == false;
-
-    Widget toggle(
-      bool valor,
-      Recordatorios Function(Recordatorios, bool) cambio, {
-      bool porHora = false,
-    }) => AppToggle(
+    Widget toggle(bool valor, Future<bool> Function(bool) cambiar) => AppToggle(
       value: valor,
       onChanged: (v) async {
-        await controller.actualizar((r) => cambio(r, v));
-        if (!v || !porHora) return;
-        if (await notificaciones.avisosExactos()) return;
-        if (!context.mounted) return;
-        await _pedirAvisosExactos(context, notificaciones);
+        final pedirPermiso = await cambiar(v);
+        if (!pedirPermiso || !context.mounted) return;
+        if (await _explicarAvisosExactos(context)) {
+          await vm.pedirAvisosExactos();
+        }
       },
     );
 
@@ -260,29 +248,24 @@ class _RecordatoriosSection extends ConsumerWidget {
           subtitle: aviso == null ? null : 'Avisar a las ${Fmt.time12(aviso)}',
           trailing: toggle(
             recordatorios.entradaManana,
-            (r, v) => r.copyWith(entradaManana: v),
-            porHora: true,
+            vm.cambiarEntradaManana,
           ),
         ),
         GroupedTile(
           icon: Icons.restaurant_rounded,
           title: 'Almuerzo',
           subtitle: almuerzo,
-          trailing: toggle(
-            recordatorios.almuerzo,
-            (r, v) => r.copyWith(almuerzo: v),
-            porHora: true,
-          ),
+          trailing: toggle(recordatorios.almuerzo, vm.cambiarAlmuerzo),
         ),
         GroupedTile(
           icon: Icons.beach_access_outlined,
           title: 'Estado de vacaciones',
           trailing: toggle(
             recordatorios.estadoVacaciones,
-            (r, v) => r.copyWith(estadoVacaciones: v),
+            vm.cambiarEstadoVacaciones,
           ),
         ),
-        if (sinExactos)
+        if (puedenRetrasarse)
           GroupedTile(
             icon: Icons.schedule_rounded,
             iconColor: context.kais.warning,
@@ -292,30 +275,25 @@ class _RecordatoriosSection extends ConsumerWidget {
               Icons.chevron_right_rounded,
               color: context.colors.onSurfaceVariant,
             ),
-            onTap: () => notificaciones.pedirAvisosExactos(),
+            onTap: vm.pedirAvisosExactos,
           ),
       ],
     );
   }
 }
 
-/// Explica por qué hace falta el permiso y abre el ajuste del sistema.
-Future<void> _pedirAvisosExactos(
-  BuildContext context,
-  LocalNotifications notificaciones,
-) async {
-  final permitir = await showConfirmDialog(
-    context,
-    title: 'Avisos a la hora exacta',
-    message:
-        'Para que el recordatorio llegue a tiempo, permite «Alarmas y '
-        'recordatorios» para KAIS en el ajuste que se abrirá. Sin ese '
-        'permiso, Android puede retrasarlo hasta una hora.',
-    confirmLabel: 'Permitir',
-    cancelLabel: 'Ahora no',
-  );
-  if (permitir) await notificaciones.pedirAvisosExactos();
-}
+/// Explica por qué hace falta el permiso; `true` si el usuario acepta abrir
+/// el ajuste del sistema.
+Future<bool> _explicarAvisosExactos(BuildContext context) => showConfirmDialog(
+  context,
+  title: 'Avisos a la hora exacta',
+  message:
+      'Para que el recordatorio llegue a tiempo, permite «Alarmas y '
+      'recordatorios» para KAIS en el ajuste que se abrirá. Sin ese '
+      'permiso, Android puede retrasarlo hasta una hora.',
+  confirmLabel: 'Permitir',
+  cancelLabel: 'Ahora no',
+);
 
 class _Cuenta extends ConsumerWidget {
   const _Cuenta({required this.usuario});
@@ -330,7 +308,7 @@ class _Cuenta extends ConsumerWidget {
       confirmLabel: 'Cerrar sesión',
       destructive: true,
     );
-    if (confirmar) await ref.read(authControllerProvider.notifier).signOut();
+    if (confirmar) await ref.read(authViewModelProvider.notifier).signOut();
   }
 
   @override
@@ -338,7 +316,9 @@ class _Cuenta extends ConsumerWidget {
     final colors = context.colors;
     final variant = colors.onSurfaceVariant;
     final info = ref.watch(appInfoProvider);
-    final nueva = ref.watch(actualizacionProvider.select((e) => e.disponible));
+    final nueva = ref.watch(
+      actualizacionViewModelProvider.select((e) => e.disponible),
+    );
     final puedeActualizar = ref
         .watch(plataformaActualizacionProvider)
         .disponible;
@@ -375,7 +355,7 @@ class _Cuenta extends ConsumerWidget {
               onTap: puedeActualizar
                   ? () async {
                       await ref
-                          .read(actualizacionProvider.notifier)
+                          .read(actualizacionViewModelProvider.notifier)
                           .revisar(forzar: true);
                       if (context.mounted) await showActualizarSheet(context);
                     }
@@ -385,7 +365,7 @@ class _Cuenta extends ConsumerWidget {
               icon: Icons.code_rounded,
               iconColor: variant,
               title: 'Publicado por',
-              trailing: Text(info.publisher, style: context.mono(variant)),
+              trailing: Text(AppInfo.publisher, style: context.mono(variant)),
             ),
           ],
         ),

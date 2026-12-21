@@ -1,4 +1,5 @@
-import 'package:flutter/material.dart';
+import 'clock_time.dart';
+import 'dates.dart';
 
 /// Reloj de negocio: la API trabaja en `America/La_Paz` (UTC−4, sin horario
 /// de verano). Todas las fechas y horas se muestran en esa zona sin importar
@@ -19,7 +20,7 @@ abstract final class BusinessClock {
   static DateTime now() => _wall(nowUtc().add(utcOffset));
 
   /// Día actual en Bolivia (sin hora).
-  static DateTime today() => DateUtils.dateOnly(now());
+  static DateTime today() => Dates.dateOnly(now());
 
   /// Convierte un instante ISO 8601 (`2026-12-01T12:10:00.000Z`) a la hora de
   /// pared de Bolivia (`08:10`).
@@ -42,12 +43,12 @@ abstract final class BusinessClock {
       '${d.day.toString().padLeft(2, '0')}';
 
   /// `HH:mm` o `HH:mm:ss` → hora local sin conversión.
-  static TimeOfDay parseTime(String s) {
+  static ClockTime parseTime(String s) {
     final p = s.split(':');
-    return TimeOfDay(hour: int.parse(p[0]), minute: int.parse(p[1]));
+    return ClockTime(hour: int.parse(p[0]), minute: int.parse(p[1]));
   }
 
-  static TimeOfDay? parseTimeOrNull(String? s) =>
+  static ClockTime? parseTimeOrNull(String? s) =>
       (s == null || s.isEmpty) ? null : parseTime(s);
 
   static DateTime _wall(DateTime u) =>

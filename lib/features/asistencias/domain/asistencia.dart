@@ -1,6 +1,8 @@
-import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart';
 
 import '../../../core/utils/business_clock.dart';
+import '../../../core/utils/clock_time.dart';
+import '../../../core/utils/dates.dart';
 import '../../../core/utils/json_reader.dart';
 import '../../../shared/domain/tono_estado.dart';
 
@@ -14,7 +16,7 @@ class PeriodoAsistencia {
 
   /// Del día 1 del mes de [dia] hasta [dia].
   factory PeriodoAsistencia.mesHasta(DateTime dia) =>
-      PeriodoAsistencia(DateTime(dia.year, dia.month), DateUtils.dateOnly(dia));
+      PeriodoAsistencia(DateTime(dia.year, dia.month), Dates.dateOnly(dia));
 
   /// Mes completo de [mes], del día 1 al último.
   factory PeriodoAsistencia.mesCompleto(DateTime mes) => PeriodoAsistencia(
@@ -25,8 +27,8 @@ class PeriodoAsistencia {
   /// Últimos [dias] días hasta [dia], ambos incluidos.
   factory PeriodoAsistencia.ultimosDias(DateTime dia, int dias) =>
       PeriodoAsistencia(
-        DateUtils.dateOnly(dia).subtract(Duration(days: dias - 1)),
-        DateUtils.dateOnly(dia),
+        Dates.dateOnly(dia).subtract(Duration(days: dias - 1)),
+        Dates.dateOnly(dia),
       );
 
   final DateTime inicio;
@@ -162,17 +164,35 @@ class TramoJornada {
 
   final int numero;
   final String nombre;
-  final TimeOfDay inicioEsperado;
-  final TimeOfDay finEsperado;
+  final ClockTime inicioEsperado;
+  final ClockTime finEsperado;
 
   /// Horas locales registradas; `null` si falta la marca.
-  final TimeOfDay? entradaRegistrada;
-  final TimeOfDay? salidaRegistrada;
+  final ClockTime? entradaRegistrada;
+  final ClockTime? salidaRegistrada;
   final int minutosEsperados;
   final int minutosTrabajados;
   final int minutosAtraso;
   final int minutosSalidaAnticipada;
   final EstadoTramo estado;
+}
+
+/// Marcas que faltan en los tramos de un día.
+int marcasFaltantes(List<TramoJornada> tramos) => tramos.fold(
+  0,
+  (n, t) =>
+      n +
+      (t.entradaRegistrada == null ? 1 : 0) +
+      (t.salidaRegistrada == null ? 1 : 0),
+);
+
+/// Pausa entre el primer y el segundo tramo (p. ej. almuerzo 12:00–13:00).
+(ClockTime, ClockTime)? pausaEntreTramos(List<TramoJornada> tramos) {
+  if (tramos.length < 2) return null;
+  final fin = tramos[0].finEsperado;
+  final inicio = tramos[1].inicioEsperado;
+  if (fin == inicio) return null;
+  return (fin, inicio);
 }
 
 /// Jornada de un día (`dias[]`).
@@ -230,8 +250,8 @@ class DiaAsistencia {
   /// Código original (para estados que la app no conoce).
   final String estadoCodigo;
   final String? horarioNombre;
-  final TimeOfDay? entradaEsperada;
-  final TimeOfDay? salidaEsperada;
+  final ClockTime? entradaEsperada;
+  final ClockTime? salidaEsperada;
 
   /// Entrada y salida generales, ya en hora de Bolivia.
   final DateTime? entradaRegistrada;
@@ -399,7 +419,7 @@ class ReporteAsistencias {
 
   DiaAsistencia? dia(DateTime fecha) {
     for (final d in dias) {
-      if (DateUtils.isSameDay(d.fecha, fecha)) return d;
+      if (Dates.isSameDay(d.fecha, fecha)) return d;
     }
     return null;
   }

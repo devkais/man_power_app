@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:man_power_app/core/network/api_exception.dart';
 import 'package:man_power_app/core/network/network_providers.dart';
 import 'package:man_power_app/core/theme/app_theme.dart';
 import 'package:man_power_app/features/avisos/presentation/avisos_providers.dart';
-import 'package:man_power_app/features/avisos/presentation/mascota_flotante.dart';
+import 'package:man_power_app/features/avisos/presentation/widgets/ejecutar_accion_aviso.dart';
+import 'package:man_power_app/features/avisos/presentation/widgets/mascota_flotante.dart';
 import 'package:man_power_app/shared/domain/avisos/aviso.dart';
 
 final _creado = DateTime(2026, 12, 10);
@@ -49,6 +51,7 @@ Future<ProviderContainer> _montar(
       const FakeAccessibilityFeatures(disableAnimations: true);
   addTearDown(tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
   final container = ProviderContainer(
+    retry: reintentoLectura,
     overrides: [
       sesionIdProvider.overrideWithValue(1),
       fuentesDeAvisosProvider.overrideWithValue([_fuente]),
@@ -205,6 +208,7 @@ void main() {
 
   test('un aviso vencido no aparece', () {
     final c = ProviderContainer(
+      retry: reintentoLectura,
       overrides: [
         sesionIdProvider.overrideWithValue(1),
         fuentesDeAvisosProvider.overrideWithValue([_fuente]),

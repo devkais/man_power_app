@@ -1,5 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:man_power_app/core/network/api_exception.dart';
 import 'package:man_power_app/core/network/network_providers.dart';
 import 'package:man_power_app/core/utils/business_clock.dart';
 import 'package:man_power_app/features/asistencias/presentation/asistencias_providers.dart';
@@ -10,7 +11,7 @@ void main() {
   });
 
   test('por defecto es el mes en curso hasta hoy', () {
-    final c = ProviderContainer();
+    final c = ProviderContainer(retry: reintentoLectura);
     addTearDown(c.dispose);
     final p = c.read(periodoMesActualProvider);
     expect(p.inicio, DateTime(2026, 12));
@@ -18,7 +19,7 @@ void main() {
   });
 
   test('un mes anterior se consulta completo', () {
-    final c = ProviderContainer();
+    final c = ProviderContainer(retry: reintentoLectura);
     addTearDown(c.dispose);
     c.read(mesAsistenciasProvider.notifier).elegir(DateTime(2026, 2));
     final p = c.read(periodoMesActualProvider);
@@ -27,7 +28,7 @@ void main() {
   });
 
   test('elegir el mes actual vuelve al predeterminado', () {
-    final c = ProviderContainer();
+    final c = ProviderContainer(retry: reintentoLectura);
     addTearDown(c.dispose);
     final notifier = c.read(mesAsistenciasProvider.notifier);
     notifier.elegir(DateTime(2026, 11));
@@ -36,7 +37,7 @@ void main() {
   });
 
   test('una nueva sesión vuelve al mes en curso', () {
-    final c = ProviderContainer();
+    final c = ProviderContainer(retry: reintentoLectura);
     addTearDown(c.dispose);
     c.read(sessionTokenProvider.notifier).set('a');
     c.read(mesAsistenciasProvider.notifier).elegir(DateTime(2026, 10));

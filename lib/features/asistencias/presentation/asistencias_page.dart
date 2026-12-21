@@ -54,7 +54,7 @@ class _AsistenciasPageState extends ConsumerState<AsistenciasPage> {
 
     Future<void> refrescar() async {
       setState(() => _pagina = 1);
-      refrescarAsistencias(ref);
+      ref.read(refrescarAsistenciasProvider)();
       await ref.read(reporteAsistenciasProvider(periodo).future);
     }
 

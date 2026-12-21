@@ -1,6 +1,7 @@
-import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart';
 
 import '../../../core/utils/business_clock.dart';
+import '../../../core/utils/dates.dart';
 import '../../../core/utils/dias_habiles.dart';
 import '../../../core/utils/json_reader.dart';
 
@@ -333,7 +334,7 @@ class SolicitudVacaciones {
   String get folioVisible => '#$id';
 
   /// La vacación aún no inició (hoy es anterior a `fechaDesde`).
-  bool noIniciada(DateTime hoy) => DateUtils.dateOnly(hoy).isBefore(fechaDesde);
+  bool noIniciada(DateTime hoy) => Dates.dateOnly(hoy).isBefore(fechaDesde);
 
   bool puedeEditarse(DateTime hoy) =>
       estado == EstadoSolicitud.pendiente && noIniciada(hoy);
@@ -382,8 +383,8 @@ List<DiaSolicitud> diasDelRango(
   DateTime fin, {
   JornadaVacacion jornadaUltimoDia = JornadaVacacion.completa,
 }) {
-  final a = DateUtils.dateOnly(inicio);
-  final b = DateUtils.dateOnly(fin);
+  final a = Dates.dateOnly(inicio);
+  final b = Dates.dateOnly(fin);
   if (b.isBefore(a)) return const [];
   final total = b.difference(a).inDays + 1;
   final habiles = [

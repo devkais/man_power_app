@@ -12,6 +12,14 @@ workflows:
     scripts:
       - name: Dependencias
         script: flutter pub get
+      # Controles de calidad: si alguno falla, no se compila ni se genera
+      # el IPA (README → 13 y 14.2).
+      - name: Análisis estático
+        script: flutter analyze
+      - name: Pruebas de la app (incluye arquitectura)
+        script: flutter test
+      - name: Pruebas del paquete native_glass_navbar
+        script: flutter test packages/native_glass_navbar/test
       - name: Compilar iOS sin firma
         script: |
           if [ -z "$API_BASE_URL" ]; then echo "Falta API_BASE_URL en el grupo app_env"; exit 1; fi

@@ -1,26 +1,25 @@
 import 'dart:async';
 
-import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/notifications/ids_notificaciones.dart';
 import '../../../core/notifications/local_notifications.dart';
+import '../../../core/utils/clock_time.dart';
 import '../../../core/utils/formatters.dart';
-import '../../asistencias/domain/asistencia.dart';
-import '../../asistencias/presentation/asistencias_providers.dart';
-import '../../asistencias/presentation/widgets/tramos_del_dia.dart';
-import '../../auth/presentation/auth_controller.dart';
+import '../../asistencias/public/domain.dart';
+import '../../asistencias/public/providers.dart';
+import '../../auth/presentation/auth_view_model.dart';
 import '../domain/recordatorios.dart';
-import 'perfil_providers.dart';
+import 'recordatorios_view_model.dart';
 
 /// Minutos de anticipación del aviso de entrada.
 const avisoEntradaAntes = Duration(minutes: 5);
 
 /// Hora del aviso de entrada: 5 minutos antes del primer tramo.
-TimeOfDay? horaAvisoEntrada(List<TramoJornada> tramos, TimeOfDay? entrada) {
+ClockTime? horaAvisoEntrada(List<TramoJornada> tramos, ClockTime? entrada) {
   final inicio = tramos.isNotEmpty ? tramos.first.inicioEsperado : entrada;
   if (inicio == null) return null;
-  return TimeOfDay.fromDateTime(
+  return ClockTime.fromDateTime(
     DateTime(
       2000,
       1,
@@ -37,12 +36,10 @@ TimeOfDay? horaAvisoEntrada(List<TramoJornada> tramos, TimeOfDay? entrada) {
 /// `app/avisos/avisos_vacaciones.dart`.
 final recordatoriosSyncProvider = Provider.autoDispose<void>((ref) {
   final notificaciones = ref.watch(localNotificationsProvider);
-  final usuarioId = ref.watch(
-    authControllerProvider.select((s) => s.value?.id),
-  );
+  final usuarioId = ref.watch(authViewModelProvider.select((s) => s.value?.id));
   if (usuarioId == null) return;
 
-  final preferencias = ref.watch(recordatoriosProvider).value;
+  final preferencias = ref.watch(recordatoriosViewModelProvider).value;
   final tramos = ref.watch(tramosReferenciaProvider).value;
   // Al conceder "Alarmas y recordatorios" se reprograman como exactos.
   ref.watch(avisosExactosProvider.select((v) => v.value));

@@ -5,11 +5,11 @@ import '../../../core/storage/preferences.dart';
 import '../../../core/utils/business_clock.dart';
 import '../../../core/utils/formatters.dart';
 import '../../../shared/domain/avisos/aviso.dart';
-import '../../auth/presentation/auth_controller.dart';
+import '../../auth/presentation/auth_view_model.dart';
 import '../data/eventos_vacaciones_store.dart';
 import '../domain/cambios_solicitudes.dart';
 import '../domain/vacaciones.dart';
-import 'vacaciones_providers.dart';
+import 'vacaciones_view_model.dart';
 
 final eventosVacacionesStoreProvider = Provider<EventosVacacionesStore>(
   (ref) => EventosVacacionesStore(ref.watch(sharedPreferencesProvider)),
@@ -35,11 +35,11 @@ class CambiosVacacionesController extends Notifier<List<EventoSolicitud>> {
   List<EventoSolicitud> build() {
     final sesion = _sesion = ref.watch(sesionIdProvider);
     final cuenta = _cuenta = ref.watch(
-      authControllerProvider.select((s) => s.value?.id),
+      authViewModelProvider.select((s) => s.value?.id),
     );
     if (cuenta == null) return const [];
 
-    ref.listen(vacacionesProvider, (_, next) {
+    ref.listen(vacacionesViewModelProvider, (_, next) {
       final lista = _solicitudesDe(next);
       if (lista == null) return;
       if (!ref.mounted || cuenta != _cuenta || sesion != _sesion) return;
@@ -49,7 +49,7 @@ class CambiosVacacionesController extends Notifier<List<EventoSolicitud>> {
     });
 
     // La carga que ya estaba lista se procesa aquí mismo.
-    final lista = _solicitudesDe(ref.read(vacacionesProvider));
+    final lista = _solicitudesDe(ref.read(vacacionesViewModelProvider));
     if (lista != null) return _registrar(cuenta, lista).$2;
     return _store.leer(cuenta).eventos;
   }
@@ -188,7 +188,7 @@ Aviso? avisoInicioVacaciones(SolicitudVacaciones s, DateTime hoy) {
 /// Fuente de avisos de Vacaciones para la bandeja y la mascota.
 final avisosVacacionesProvider = Provider.autoDispose<List<Aviso>>((ref) {
   final hoy = BusinessClock.today();
-  final solicitudes = switch (ref.watch(vacacionesProvider)) {
+  final solicitudes = switch (ref.watch(vacacionesViewModelProvider)) {
     AsyncData(:final value) when value.visible => value.solicitudes,
     _ => const <SolicitudVacaciones>[],
   };

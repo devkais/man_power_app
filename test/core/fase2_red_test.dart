@@ -146,7 +146,7 @@ void main() {
 
     test('el día de negocio avanza y los periodos se recalculan', () {
       BusinessClock.nowUtc = () => DateTime.utc(2026, 12, 9, 3, 59); // 23:59 BO
-      final container = ProviderContainer();
+      final container = ProviderContainer(retry: reintentoLectura);
       addTearDown(container.dispose);
       expect(
         container.read(periodoMesActualProvider).fin,

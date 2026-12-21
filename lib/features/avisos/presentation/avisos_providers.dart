@@ -1,4 +1,4 @@
-import 'package:flutter/widgets.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart';
 
@@ -10,20 +10,9 @@ import '../data/avisos_store.dart';
 /// Una fuente de avisos: cualquier provider que entregue `List<Aviso>`.
 typedef FuenteAvisos = ProviderListenable<List<Aviso>>;
 
-/// Resuelve la acción de un aviso (abrir una hoja, navegar…).
-typedef EjecutarAccionAviso = void Function(
-  BuildContext context,
-  AccionAviso accion,
-);
-
 /// Fuentes registradas. La bandeja no conoce las funciones: `app/avisos` las
 /// inyecta al arrancar (ver `avisosOverrides`).
 final fuentesDeAvisosProvider = Provider<List<FuenteAvisos>>((ref) => const []);
-
-/// Acción de un aviso, inyectada por `app/avisos`.
-final ejecutarAccionAvisoProvider = Provider<EjecutarAccionAviso>(
-  (ref) => (_, _) {},
-);
 
 /// Lo que el usuario ya hizo con un aviso. Son valores independientes.
 @immutable

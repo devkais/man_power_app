@@ -9,17 +9,17 @@ import '../../core/extensions/context_extensions.dart';
 import '../../core/theme/tokens/app_spacing.dart';
 import '../../core/theme/transition/theme_transition.dart';
 import '../../core/widgets/widgets.dart';
-import '../../features/actualizacion/presentation/actualizacion_providers.dart';
-import '../../features/auth/presentation/auth_controller.dart';
+import '../../features/actualizacion/presentation/actualizacion_view_model.dart';
+import '../../features/auth/presentation/auth_view_model.dart';
 import '../../features/avisos/presentation/avisos_providers.dart';
-import '../../features/avisos/presentation/mascota_flotante.dart';
+import '../../features/avisos/presentation/widgets/mascota_flotante.dart';
 import '../../features/perfil/presentation/recordatorios_sync.dart';
-import '../avisos/anunciar_actualizacion.dart';
-import '../avisos/anunciar_vacaciones.dart';
-import '../../features/vacaciones/presentation/solicitar_vacaciones_sheet.dart';
+import '../../features/vacaciones/public/ui.dart';
 import '../../shared/presentation/mascota/mascota_avatar.dart';
 import '../../shared/presentation/mascota/vuelo_mascota.dart';
 import '../../shared/presentation/refrescar.dart';
+import '../avisos/anunciar_actualizacion.dart';
+import '../avisos/anunciar_vacaciones.dart';
 import '../router/app_destinations.dart';
 import '../router/app_routes.dart';
 
@@ -53,14 +53,14 @@ class _MainShellState extends ConsumerState<MainShell>
     // También se busca una versión nueva (si pasó más de media hora).
     _ciclo = AppLifecycleListener(
       onResume: () {
-        refrescarTodo(ref);
-        ref.read(actualizacionProvider.notifier).revisar();
+        ref.read(refrescarDatosProvider)();
+        ref.read(actualizacionViewModelProvider.notifier).revisar();
       },
     );
     // Al entrar a la app siempre se consulta si hay una versión nueva.
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) {
-        ref.read(actualizacionProvider.notifier).revisar(forzar: true);
+        ref.read(actualizacionViewModelProvider.notifier).revisar(forzar: true);
       }
     });
   }
@@ -102,7 +102,7 @@ class _MainShellState extends ConsumerState<MainShell>
   Rect? _caraFlotante;
 
   bool get _puedeVolar =>
-      ref.read(authControllerProvider).value != null &&
+      ref.read(authViewModelProvider).value != null &&
       ref.read(mostrarMascotaProvider) &&
       !MediaQuery.disableAnimationsOf(context) &&
       MediaQuery.viewInsetsOf(context).bottom == 0 &&
@@ -178,7 +178,7 @@ class _MainShellState extends ConsumerState<MainShell>
     ];
 
     final usuarioId = ref.watch(
-      authControllerProvider.select((s) => s.value?.id),
+      authViewModelProvider.select((s) => s.value?.id),
     );
     final enPerfil =
         appDestinations[navigationShell.currentIndex].path == AppRoutes.perfil;

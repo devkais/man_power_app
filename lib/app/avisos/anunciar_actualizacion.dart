@@ -5,13 +5,15 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/notifications/ids_notificaciones.dart';
 import '../../core/notifications/local_notifications.dart';
 import '../../core/storage/preferences.dart';
-import '../../features/actualizacion/presentation/actualizacion_providers.dart';
+import '../../features/actualizacion/presentation/actualizacion_view_model.dart';
 import '../../features/avisos/presentation/avisos_providers.dart';
 
 /// Con la mascota apagada, una versión nueva se anuncia con una notificación
 /// del teléfono (una vez por versión). Con la mascota encendida lo dice ella.
 final anunciarActualizacionProvider = Provider.autoDispose<void>((ref) {
-  final version = ref.watch(actualizacionProvider.select((e) => e.disponible));
+  final version = ref.watch(
+    actualizacionViewModelProvider.select((e) => e.disponible),
+  );
   if (version == null || ref.watch(mostrarMascotaProvider)) return;
 
   const clave = 'actualizacion-notificada';

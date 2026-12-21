@@ -8,10 +8,10 @@ import '../../../core/utils/business_clock.dart';
 import '../../../core/utils/formatters.dart';
 import '../../../core/widgets/widgets.dart';
 import '../../auth/domain/usuario.dart';
-import '../../auth/presentation/auth_controller.dart';
+import '../../auth/presentation/auth_view_model.dart';
 import '../domain/vacaciones.dart';
 import 'solicitar_vacaciones_sheet.dart';
-import 'vacaciones_providers.dart';
+import 'vacaciones_view_model.dart';
 import 'widgets/motivo_field.dart';
 import 'widgets/solicitud_tile.dart';
 
@@ -72,7 +72,7 @@ class DetalleSolicitudSheet extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     // Se lee del estado para reflejar cambios (p. ej. tras anular).
-    final s = ref.watch(vacacionesProvider).value?.porId(solicitudId);
+    final s = ref.watch(vacacionesViewModelProvider).value?.porId(solicitudId);
     if (s == null) {
       return const BottomSheetLayout(
         title: 'Detalle de solicitud',
@@ -405,7 +405,7 @@ class _AnularSolicitudSheetState extends ConsumerState<AnularSolicitudSheet> {
     });
     try {
       final r = await ref
-          .read(vacacionesProvider.notifier)
+          .read(vacacionesViewModelProvider.notifier)
           .anularSolicitud(widget.solicitud.id, motivo: _motivo.text);
       if (!mounted) return;
       setState(() {

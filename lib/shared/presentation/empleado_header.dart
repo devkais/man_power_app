@@ -4,21 +4,28 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/extensions/context_extensions.dart';
 import '../../core/theme/tokens/app_spacing.dart';
 import '../../core/widgets/widgets.dart';
-import '../../features/auth/presentation/auth_controller.dart';
-import '../../features/avisos/presentation/campana_avisos.dart';
-import '../../features/vacaciones/presentation/vacaciones_providers.dart';
 
-/// "Contabilidad · #1042": departamento (si otra pantalla ya cargó el
-/// historial de vacaciones) y número de empleado. Sin departamento se usa el
-/// rol de `/auth/me`. El encabezado no descarga el historial por su cuenta.
-final subtituloEmpleadoProvider = Provider.autoDispose<String>((ref) {
-  final usuario = ref.watch(usuarioActualProvider);
-  final departamento = ref.watch(departamentoProvider);
-  return [
-    departamento ?? usuario.nombreRoles,
-    if (usuario.empleadoId != null) '#${usuario.empleadoId}',
-  ].join(' · ');
-});
+/// Nombre y subtítulo del empleado que muestra el encabezado.
+@immutable
+class DatosEmpleado {
+  const DatosEmpleado({required this.nombre, required this.subtitulo});
+
+  final String nombre;
+
+  /// "Contabilidad · #1042".
+  final String subtitulo;
+}
+
+/// Lo conecta `app/` (ver `encabezadoOverrides`): `shared/` no conoce a los
+/// módulos que tienen estos datos.
+final datosEmpleadoProvider = Provider.autoDispose<DatosEmpleado>(
+  (ref) => throw UnimplementedError(
+    'datosEmpleadoProvider se conecta en app/ (appOverrides).',
+  ),
+);
+
+/// Acceso a los avisos junto al nombre; `null` si no hay. Lo conecta `app/`.
+final campanaEncabezadoProvider = Provider<Widget?>((ref) => null);
 
 /// Barra superior de las pestañas principales: logo, empleado y tema.
 class EmpleadoHeader extends ConsumerWidget {
@@ -26,8 +33,8 @@ class EmpleadoHeader extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final usuario = ref.watch(usuarioActualProvider);
-    final subtitulo = ref.watch(subtituloEmpleadoProvider);
+    final datos = ref.watch(datosEmpleadoProvider);
+    final campana = ref.watch(campanaEncabezadoProvider);
     final variant = context.colors.onSurfaceVariant;
 
     return Row(
@@ -40,13 +47,13 @@ class EmpleadoHeader extends ConsumerWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                usuario.nombreCompleto,
+                datos.nombre,
                 style: context.text.titleMedium,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
               ),
               Text(
-                subtitulo,
+                datos.subtitulo,
                 style: context.text.labelMedium?.copyWith(
                   color: variant,
                   fontFeatures: const [FontFeature.tabularFigures()],
@@ -58,8 +65,7 @@ class EmpleadoHeader extends ConsumerWidget {
           ),
         ),
         // Con la mascota apagada, los avisos se abren desde aquí.
-        const CampanaAvisos(),
-        const SizedBox(width: AppSpacing.md),
+        if (campana != null) ...[campana, const SizedBox(width: AppSpacing.md)],
         const ThemeToggle(),
       ],
     );

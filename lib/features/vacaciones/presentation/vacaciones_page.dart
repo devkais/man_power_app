@@ -9,11 +9,11 @@ import '../../../core/widgets/widgets.dart';
 import '../../../shared/presentation/async_value_view.dart';
 import '../../../shared/presentation/empleado_header.dart';
 import '../../auth/domain/usuario.dart';
-import '../../auth/presentation/auth_controller.dart';
+import '../../auth/presentation/auth_view_model.dart';
 import '../domain/vacaciones.dart';
 import 'detalle_solicitud_sheet.dart';
 import 'solicitar_vacaciones_sheet.dart';
-import 'vacaciones_providers.dart';
+import 'vacaciones_view_model.dart';
 import 'widgets/solicitud_tile.dart';
 
 enum _FiltroSolicitud { todas, aprobadas, canceladas }
@@ -41,12 +41,12 @@ class _VacacionesPageState extends ConsumerState<VacacionesPage> {
 
   @override
   Widget build(BuildContext context) {
-    final estado = ref.watch(vacacionesProvider);
+    final estado = ref.watch(vacacionesViewModelProvider);
     final usuario = ref.watch(usuarioActualProvider);
 
     Future<void> refrescar() async {
-      ref.invalidate(vacacionesProvider);
-      await ref.read(vacacionesProvider.future);
+      ref.invalidate(vacacionesViewModelProvider);
+      await ref.read(vacacionesViewModelProvider.future);
     }
 
     return PageScaffold(

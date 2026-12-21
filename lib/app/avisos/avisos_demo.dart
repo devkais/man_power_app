@@ -1,6 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../features/vacaciones/presentation/vacaciones_providers.dart';
+import '../../features/vacaciones/public/providers.dart';
 import '../../shared/domain/avisos/aviso.dart';
 
 /// Avisos simulados del prototipo. Solo existen compilando con
@@ -8,7 +8,7 @@ import '../../shared/domain/avisos/aviso.dart';
 const bool avisosDemoActivos = bool.fromEnvironment('AVISOS_DEMO');
 
 final avisosDemoProvider = Provider.autoDispose<List<Aviso>>((ref) {
-  final solicitudes = ref.watch(vacacionesProvider).value?.solicitudes;
+  final solicitudes = ref.watch(vacacionesViewModelProvider).value?.solicitudes;
   final creado = DateTime(2026, 12, 10);
   return [
     Aviso(

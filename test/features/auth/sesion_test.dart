@@ -2,13 +2,14 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:man_power_app/app/bootstrap.dart';
 import 'package:man_power_app/core/config/app_config.dart';
+import 'package:man_power_app/core/network/api_exception.dart';
 import 'package:man_power_app/core/network/network_providers.dart';
 import 'package:man_power_app/core/notifications/local_notifications.dart';
 import 'package:man_power_app/core/storage/token_storage.dart';
 import 'package:man_power_app/core/utils/business_clock.dart';
-import 'package:man_power_app/features/auth/presentation/auth_controller.dart';
+import 'package:man_power_app/features/auth/presentation/auth_view_model.dart';
 import 'package:man_power_app/features/vacaciones/domain/vacaciones.dart';
-import 'package:man_power_app/features/vacaciones/presentation/vacaciones_providers.dart';
+import 'package:man_power_app/features/vacaciones/presentation/vacaciones_view_model.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../support/fake_api_backend.dart';
@@ -26,6 +27,7 @@ Future<ProviderContainer> _contenedor({
   SharedPreferences.setMockInitialValues({});
   final prefs = await SharedPreferences.getInstance();
   final container = ProviderContainer(
+    retry: reintentoLectura,
     overrides: [
       ...appOverrides(
         prefs: prefs,
@@ -61,13 +63,13 @@ void main() {
     'al salir y volver a entrar no se ven datos de la sesión anterior',
     () async {
       final container = await _contenedor();
-      final auth = container.read(authControllerProvider.notifier);
-      await container.read(authControllerProvider.future);
+      final auth = container.read(authViewModelProvider.notifier);
+      await container.read(authViewModelProvider.future);
       await auth.signIn('mgarcia', 'secreto');
 
-      final pantalla = container.listen(vacacionesProvider, (_, _) {});
-      await container.read(vacacionesProvider.future);
-      expect(container.read(vacacionesProvider).hasValue, isTrue);
+      final pantalla = container.listen(vacacionesViewModelProvider, (_, _) {});
+      await container.read(vacacionesViewModelProvider.future);
+      expect(container.read(vacacionesViewModelProvider).hasValue, isTrue);
 
       // Cerrar sesión desmonta las pantallas privadas.
       await auth.signOut();
@@ -75,9 +77,9 @@ void main() {
       await _esperar();
 
       await auth.signIn('mgarcia', 'secreto');
-      final nueva = container.listen(vacacionesProvider, (_, _) {});
+      final nueva = container.listen(vacacionesViewModelProvider, (_, _) {});
       addTearDown(nueva.close);
-      final estado = container.read(vacacionesProvider);
+      final estado = container.read(vacacionesViewModelProvider);
       expect(estado.isLoading, isTrue);
       expect(estado.hasValue, isFalse);
     },
@@ -87,15 +89,15 @@ void main() {
     final container = await _contenedor(
       latencia: const Duration(milliseconds: 30),
     );
-    final auth = container.read(authControllerProvider.notifier);
-    await container.read(authControllerProvider.future);
+    final auth = container.read(authViewModelProvider.notifier);
+    await container.read(authViewModelProvider.future);
     await auth.signIn('mgarcia', 'secreto');
-    final pantalla = container.listen(vacacionesProvider, (_, _) {});
+    final pantalla = container.listen(vacacionesViewModelProvider, (_, _) {});
     addTearDown(pantalla.close);
-    await container.read(vacacionesProvider.future);
+    await container.read(vacacionesViewModelProvider.future);
 
     final nueva = await container
-        .read(vacacionesProvider.notifier)
+        .read(vacacionesViewModelProvider.notifier)
         .solicitarVacaciones(
           dias: [
             DiaSolicitud(
@@ -104,10 +106,10 @@ void main() {
             ),
           ],
         );
-    final estado = container.read(vacacionesProvider);
+    final estado = container.read(vacacionesViewModelProvider);
     // La recarga sigue en curso, pero la solicitud ya está en pantalla.
     expect(estado.isLoading, isTrue);
     expect(estado.value!.porId(nueva.id), isNotNull);
-    await container.read(vacacionesProvider.future);
+    await container.read(vacacionesViewModelProvider.future);
   });
 }

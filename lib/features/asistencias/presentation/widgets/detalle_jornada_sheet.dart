@@ -4,6 +4,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../core/extensions/context_extensions.dart';
 import '../../../../core/theme/tokens/app_spacing.dart';
 import '../../../../core/utils/business_day.dart';
+import '../../../../core/utils/clock_time.dart';
+import '../../../../core/utils/dates.dart';
 import '../../../../core/utils/formatters.dart';
 import '../../../../core/widgets/widgets.dart';
 import '../../../../shared/presentation/tono_estado_style.dart';
@@ -33,10 +35,7 @@ class DetalleJornadaSheet extends ConsumerWidget {
     final variant = colors.onSurfaceVariant;
     // Hoy la API puede no haber calculado aún la jornada: el tiempo
     // trabajado se calcula en vivo con las marcas, igual que en Inicio.
-    final esHoy = DateUtils.isSameDay(
-      dia.fecha,
-      ref.watch(businessDayProvider),
-    );
+    final esHoy = Dates.isSameDay(dia.fecha, ref.watch(businessDayProvider));
     final enVivo = esHoy ? ref.watch(marcasHoyProvider) : null;
     final marcadasHoy = enVivo?.where((m) => m != null).length ?? 0;
     final cantidad = (dia.cantidadMarcaciones ?? 0) > 0 || marcadasHoy == 0
@@ -44,7 +43,7 @@ class DetalleJornadaSheet extends ConsumerWidget {
         : marcadasHoy;
 
     String min(int? m) => m == null ? '—' : Fmt.minutes(m);
-    String hora(TimeOfDay? t) => t == null ? '—' : Fmt.time(t);
+    String hora(ClockTime? t) => t == null ? '—' : Fmt.time(t);
     String instante(DateTime? d) => d == null ? '--:--' : Fmt.clock(d);
     final atraso = dia.minutosAtraso ?? 0;
     final anticipada = dia.minutosSalidaAnticipada ?? 0;

@@ -4,7 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/extensions/context_extensions.dart';
 import '../../../core/theme/tokens/app_spacing.dart';
 import '../../../core/widgets/widgets.dart';
-import 'actualizacion_providers.dart';
+import 'actualizacion_view_model.dart';
 
 /// Hoja para instalar la versión nueva: novedades, descarga con avance,
 /// verificación y, si algo falla, la descarga desde el navegador.
@@ -36,16 +36,16 @@ class _ActualizarSheetState extends ConsumerState<ActualizarSheet>
   @override
   void didChangeAppLifecycleState(AppLifecycleState estado) {
     if (estado == AppLifecycleState.resumed &&
-        ref.read(actualizacionProvider).fase ==
+        ref.read(actualizacionViewModelProvider).fase ==
             FaseActualizacion.necesitaPermiso) {
-      ref.read(actualizacionProvider.notifier).actualizar();
+      ref.read(actualizacionViewModelProvider.notifier).actualizar();
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    final estado = ref.watch(actualizacionProvider);
-    final controller = ref.read(actualizacionProvider.notifier);
+    final estado = ref.watch(actualizacionViewModelProvider);
+    final controller = ref.read(actualizacionViewModelProvider.notifier);
     final version = estado.disponible;
     final variant = context.colors.onSurfaceVariant;
 

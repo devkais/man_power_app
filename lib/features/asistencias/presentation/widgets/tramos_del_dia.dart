@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../../../core/extensions/context_extensions.dart';
 import '../../../../core/theme/tokens/app_spacing.dart';
+import '../../../../core/utils/clock_time.dart';
 import '../../../../core/utils/formatters.dart';
 import '../../domain/asistencia.dart';
 import '../../domain/jornada_en_vivo.dart';
@@ -35,24 +36,6 @@ String descripcionTramo(TramoJornada t) =>
     '${nombreCortoTramo(t).toLowerCase()} '
     '(${Fmt.timeRange(t.inicioEsperado, t.finEsperado, sep: '–')})';
 
-/// Marcas que faltan en los tramos de un día.
-int marcasFaltantes(List<TramoJornada> tramos) => tramos.fold(
-  0,
-  (n, t) =>
-      n +
-      (t.entradaRegistrada == null ? 1 : 0) +
-      (t.salidaRegistrada == null ? 1 : 0),
-);
-
-/// Pausa entre el primer y el segundo tramo (p. ej. almuerzo 12:00–13:00).
-(TimeOfDay, TimeOfDay)? pausaEntreTramos(List<TramoJornada> tramos) {
-  if (tramos.length < 2) return null;
-  final fin = tramos[0].finEsperado;
-  final inicio = tramos[1].inicioEsperado;
-  if (fin == inicio) return null;
-  return (fin, inicio);
-}
-
 /// Una línea por tramo con ícono: `☀ 07:48 → 12:04`. La entrada con atraso
 /// y la salida anticipada se resaltan en color de error.
 class TramosCompactos extends StatelessWidget {
@@ -65,7 +48,7 @@ class TramosCompactos extends StatelessWidget {
     final colors = context.colors;
     final variant = colors.onSurfaceVariant;
 
-    TextSpan hora(TimeOfDay? t, bool resaltar) => TextSpan(
+    TextSpan hora(ClockTime? t, bool resaltar) => TextSpan(
       text: Fmt.time(t),
       style: resaltar ? TextStyle(color: colors.error) : null,
     );

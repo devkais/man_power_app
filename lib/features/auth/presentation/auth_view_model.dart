@@ -17,7 +17,7 @@ final authRepositoryProvider = Provider<AuthRepository>(
 
 /// Sesión actual: `null` si no hay usuario autenticado. Al arrancar intenta
 /// restaurar la sesión con el token guardado (`GET /auth/me`).
-class AuthController extends AsyncNotifier<Usuario?> {
+class AuthViewModel extends AsyncNotifier<Usuario?> {
   AuthRepository get _repo => ref.read(authRepositoryProvider);
 
   @override
@@ -89,13 +89,13 @@ class AuthController extends AsyncNotifier<Usuario?> {
   }
 }
 
-final authControllerProvider = AsyncNotifierProvider<AuthController, Usuario?>(
-  AuthController.new,
+final authViewModelProvider = AsyncNotifierProvider<AuthViewModel, Usuario?>(
+  AuthViewModel.new,
 );
 
 /// Usuario autenticado. Solo usar dentro de rutas protegidas.
 final usuarioActualProvider = Provider<Usuario>((ref) {
-  final usuario = ref.watch(authControllerProvider).value;
+  final usuario = ref.watch(authViewModelProvider).value;
   if (usuario == null) throw StateError('No hay sesión activa');
   return usuario;
 });

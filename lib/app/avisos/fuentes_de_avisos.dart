@@ -1,10 +1,11 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart';
 
-import '../../features/actualizacion/presentation/actualizacion_providers.dart';
-import '../../features/auth/presentation/auth_controller.dart';
+import '../../features/actualizacion/presentation/actualizacion_view_model.dart';
+import '../../features/auth/presentation/auth_view_model.dart';
 import '../../features/avisos/presentation/avisos_providers.dart';
-import '../../features/vacaciones/presentation/cambios_vacaciones_providers.dart';
+import '../../features/avisos/presentation/widgets/ejecutar_accion_aviso.dart';
+import '../../features/vacaciones/public/providers.dart';
 import 'avisos_demo.dart';
 import 'ejecutar_accion_aviso.dart';
 
@@ -20,7 +21,7 @@ List<FuenteAvisos> get fuentesDeAvisos => [
 List<Override> avisosOverrides() => [
   fuentesDeAvisosProvider.overrideWithValue(fuentesDeAvisos),
   cuentaAvisosProvider.overrideWith(
-    (ref) => ref.watch(authControllerProvider.select((s) => s.value?.id)),
+    (ref) => ref.watch(authViewModelProvider.select((s) => s.value?.id)),
   ),
   ejecutarAccionAvisoProvider.overrideWithValue(ejecutarAccionAviso),
 ];

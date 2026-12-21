@@ -1,25 +1,27 @@
-import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:man_power_app/app/bootstrap.dart';
 import 'package:man_power_app/core/config/app_config.dart';
+import 'package:man_power_app/core/network/api_exception.dart';
 import 'package:man_power_app/core/network/network_providers.dart';
 import 'package:man_power_app/core/notifications/local_notifications.dart';
 import 'package:man_power_app/core/storage/token_storage.dart';
 import 'package:man_power_app/core/utils/business_clock.dart';
 import 'package:man_power_app/features/asistencias/presentation/asistencias_providers.dart';
-import 'package:man_power_app/features/auth/presentation/auth_controller.dart';
-import 'package:man_power_app/features/perfil/presentation/perfil_providers.dart';
+import 'package:man_power_app/features/auth/presentation/auth_view_model.dart';
+import 'package:man_power_app/features/perfil/presentation/recordatorios_view_model.dart';
 import 'package:man_power_app/app/avisos/anunciar_vacaciones.dart';
 import 'package:man_power_app/features/perfil/presentation/recordatorios_sync.dart';
-import 'package:man_power_app/features/vacaciones/presentation/vacaciones_providers.dart';
+import 'package:man_power_app/features/vacaciones/presentation/vacaciones_view_model.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../support/fake_api_backend.dart';
 
+import 'package:man_power_app/core/utils/clock_time.dart';
+
 /// Registra lo que la app programa o muestra.
 class _Notificaciones implements LocalNotifications {
-  final programadas = <int, (int, TimeOfDay, String)>{};
+  final programadas = <int, (int, ClockTime, String)>{};
   final mostradas = <String>[];
 
   @override
@@ -37,7 +39,7 @@ class _Notificaciones implements LocalNotifications {
   Future<void> programarSemanal({
     required int id,
     required int diaSemana,
-    required TimeOfDay hora,
+    required ClockTime hora,
     required String titulo,
     required String cuerpo,
   }) async {
@@ -73,6 +75,7 @@ void main() {
     final backend = FakeApiBackend(latency: Duration.zero);
     final notis = _Notificaciones();
     final container = ProviderContainer(
+      retry: reintentoLectura,
       overrides: [
         ...appOverrides(
           prefs: prefs,
@@ -85,16 +88,16 @@ void main() {
     );
     addTearDown(container.dispose);
 
-    await container.read(authControllerProvider.future);
+    await container.read(authViewModelProvider.future);
     await container
-        .read(authControllerProvider.notifier)
+        .read(authViewModelProvider.notifier)
         .signIn('mgarcia', 'secreto');
 
     container.listen(recordatoriosSyncProvider, (_, _) {});
     container.listen(anunciarVacacionesProvider, (_, _) {});
     await container.read(tramosReferenciaProvider.future);
-    await container.read(recordatoriosProvider.future);
-    await container.read(vacacionesProvider.future);
+    await container.read(recordatoriosViewModelProvider.future);
+    await container.read(vacacionesViewModelProvider.future);
     await _esperar();
 
     // Entrada 07:30 → aviso 07:25 de lunes a viernes; almuerzo apagado.
@@ -102,26 +105,26 @@ void main() {
         .where((p) => p.$3.startsWith('Tu jornada'))
         .toList();
     expect(entradas.map((p) => p.$1), [1, 2, 3, 4, 5]);
-    expect(entradas.first.$2, const TimeOfDay(hour: 7, minute: 25));
+    expect(entradas.first.$2, const ClockTime(hour: 7, minute: 25));
     expect(
       notis.programadas.values.where((p) => p.$3 == 'Hora de almuerzo'),
       isEmpty,
     );
 
     await container
-        .read(recordatoriosProvider.notifier)
+        .read(recordatoriosViewModelProvider.notifier)
         .actualizar((r) => r.copyWith(almuerzo: true));
     await _esperar();
     final almuerzos = notis.programadas.values
         .where((p) => p.$3 == 'Hora de almuerzo')
         .toList();
     expect(almuerzos, hasLength(5));
-    expect(almuerzos.first.$2, const TimeOfDay(hour: 12, minute: 0));
+    expect(almuerzos.first.$2, const ClockTime(hour: 12, minute: 0));
 
     // La primera carga solo guarda los estados; un cambio posterior avisa.
     expect(notis.mostradas, isEmpty);
     await container
-        .read(vacacionesProvider.notifier)
+        .read(vacacionesViewModelProvider.notifier)
         .anularSolicitud(25, motivo: 'Cambio de planes');
     await _esperar();
     expect(notis.mostradas, ['Solicitud #25 anulada']);
@@ -133,6 +136,7 @@ void main() {
     final prefs = await SharedPreferences.getInstance();
     final notis = _Notificaciones()..exactos = false;
     final container = ProviderContainer(
+      retry: reintentoLectura,
       overrides: [
         ...appOverrides(
           prefs: prefs,
@@ -146,13 +150,13 @@ void main() {
       ],
     );
     addTearDown(container.dispose);
-    await container.read(authControllerProvider.future);
+    await container.read(authViewModelProvider.future);
     await container
-        .read(authControllerProvider.notifier)
+        .read(authViewModelProvider.notifier)
         .signIn('mgarcia', 'secreto');
     container.listen(recordatoriosSyncProvider, (_, _) {});
     await container.read(tramosReferenciaProvider.future);
-    await container.read(recordatoriosProvider.future);
+    await container.read(recordatoriosViewModelProvider.future);
     expect(await container.read(avisosExactosProvider.future), isFalse);
     await _esperar();
     final antes = notis.veces;

@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
-import 'package:flutter/material.dart';
+import '../../../core/utils/clock_time.dart';
+import 'asistencia.dart';
 
 /// Color de una marca en la tarjeta "Hoy" de Inicio.
 enum TonoMarca {
@@ -29,7 +30,59 @@ const jornadaPorDefectoMin = 8 * 60;
 
 int minutoDelDia(DateTime d) => d.hour * 60 + d.minute;
 
-int? minutoDeHora(TimeOfDay? t) => t == null ? null : t.hour * 60 + t.minute;
+/// Situación de la jornada de hoy según cuántas marcas hay de las esperadas.
+enum EstadoJornadaHoy {
+  sinMarcas('Sin marcar'),
+  enJornada('En jornada'),
+  enPausa('En almuerzo'),
+  completa('Jornada completa');
+
+  const EstadoJornadaHoy(this.etiqueta);
+
+  final String etiqueta;
+
+  static EstadoJornadaHoy de(List<int?> marcas) {
+    final n = marcas.where((m) => m != null).length;
+    if (n == 0) return sinMarcas;
+    if (n >= marcas.length) return completa;
+    return n.isOdd ? enJornada : enPausa;
+  }
+}
+
+/// Minutos que exige la jornada: los que informa la API ([exigibles]); si
+/// no los informa, la duración de los [tramos]; si tampoco hay tramos, 8 h.
+int minutosRequeridos({
+  required int exigibles,
+  required List<TramoJornada> tramos,
+}) {
+  if (exigibles > 0) return exigibles;
+  final duracion = tramos.fold<int>(
+    0,
+    (s, t) =>
+        s + minutoDeHora(t.finEsperado)! - minutoDeHora(t.inicioEsperado)!,
+  );
+  return duracion > 0 ? duracion : jornadaPorDefectoMin;
+}
+
+/// Minutos esperados de cada marca (entrada y salida de cada tramo). La
+/// primera usa la [entradaEsperada] del día si la API la informa.
+List<int?> marcasEsperadas(
+  List<TramoJornada> tramos, {
+  ClockTime? entradaEsperada,
+}) {
+  final esperadas = <int?>[
+    for (final t in tramos) ...[
+      minutoDeHora(t.inicioEsperado),
+      minutoDeHora(t.finEsperado),
+    ],
+  ];
+  if (esperadas.isNotEmpty) {
+    esperadas[0] = minutoDeHora(entradaEsperada) ?? esperadas[0];
+  }
+  return esperadas;
+}
+
+int? minutoDeHora(ClockTime? t) => t == null ? null : t.hour * 60 + t.minute;
 
 /// Minutos trabajados con las marcas del día en orden (minuto del día;
 /// `null` = sin marcar), tomadas por pares entrada → salida. Si la última

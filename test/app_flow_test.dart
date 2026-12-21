@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:man_power_app/core/network/api_exception.dart';
 import 'package:man_power_app/core/widgets/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -54,11 +55,12 @@ Future<void> _pumpApp(WidgetTester tester) async {
   addTearDown(tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
   await tester.pumpWidget(
     ProviderScope(
+      retry: reintentoLectura,
       overrides: [
         ...appOverrides(
           prefs: prefs,
           config: const AppConfig(apiBaseUrl: 'https://test.local/api'),
-          info: const AppInfo(version: '1.0.5', publisher: 'jairo.fpl'),
+          info: const AppInfo(version: '1.0.5'),
         ),
         apiTransportProvider.overrideWithValue(
           _red = _Contador(FakeApiBackend()),

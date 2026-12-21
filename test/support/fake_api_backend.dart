@@ -1,9 +1,9 @@
 import 'dart:convert';
 
-import 'package:flutter/material.dart';
-
 import 'package:man_power_app/core/network/api_transport.dart';
 import 'package:man_power_app/core/utils/business_clock.dart';
+import 'package:man_power_app/core/utils/clock_time.dart';
+import 'package:man_power_app/core/utils/dates.dart';
 
 /// Latencia simulada de red.
 const fakeLatency = Duration(milliseconds: 350);
@@ -136,8 +136,8 @@ class FakeApiBackend implements ApiTransport {
 
   static const _horario = 'Jornada administrativa';
   static const _tramos = [
-    ('Mañana', TimeOfDay(hour: 7, minute: 30), TimeOfDay(hour: 12, minute: 0)),
-    ('Tarde', TimeOfDay(hour: 13, minute: 0), TimeOfDay(hour: 16, minute: 30)),
+    ('Mañana', ClockTime(hour: 7, minute: 30), ClockTime(hour: 12, minute: 0)),
+    ('Tarde', ClockTime(hour: 13, minute: 0), ClockTime(hour: 16, minute: 30)),
   ];
 
   (DateTime, DateTime) _periodo(Map<String, String> q) {
@@ -160,16 +160,16 @@ class FakeApiBackend implements ApiTransport {
     return (inicio, fin);
   }
 
-  static int _min(TimeOfDay t) => t.hour * 60 + t.minute;
-  static String _hhmm(TimeOfDay t) =>
+  static int _min(ClockTime t) => t.hour * 60 + t.minute;
+  static String _hhmm(ClockTime t) =>
       '${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}';
-  static TimeOfDay _mas(TimeOfDay t, int minutos) {
+  static ClockTime _mas(ClockTime t, int minutos) {
     final m = _min(t) + minutos;
-    return TimeOfDay(hour: m ~/ 60, minute: m % 60);
+    return ClockTime(hour: m ~/ 60, minute: m % 60);
   }
 
   /// Instante UTC (ISO con Z) de una hora de pared de Bolivia.
-  static String _instante(DateTime dia, TimeOfDay t) => DateTime.utc(
+  static String _instante(DateTime dia, ClockTime t) => DateTime.utc(
     dia.year,
     dia.month,
     dia.day,
@@ -179,12 +179,12 @@ class FakeApiBackend implements ApiTransport {
 
   /// Marcas (entrada, salida) por tramo para un día laborable; `null` si
   /// aún no se registró (solo ocurre hoy).
-  List<(TimeOfDay?, TimeOfDay?)> _marcasDelDia(DateTime dia) {
+  List<(ClockTime?, ClockTime?)> _marcasDelDia(DateTime dia) {
     final semilla = dia.day + dia.month * 31;
     final atraso = semilla % 6 == 2 ? 10 + semilla % 7 : 0;
-    final esHoy = DateUtils.isSameDay(dia, BusinessClock.today());
-    final ahora = _min(TimeOfDay.fromDateTime(BusinessClock.now()));
-    TimeOfDay? marca(TimeOfDay t) => (!esHoy || _min(t) <= ahora) ? t : null;
+    final esHoy = Dates.isSameDay(dia, BusinessClock.today());
+    final ahora = _min(ClockTime.fromDateTime(BusinessClock.now()));
+    ClockTime? marca(ClockTime t) => (!esHoy || _min(t) <= ahora) ? t : null;
 
     return [
       for (final (i, (_, ini, fin)) in _tramos.indexed)
@@ -225,7 +225,7 @@ class FakeApiBackend implements ApiTransport {
     }
 
     final marcas = _marcasDelDia(dia);
-    final esHoy = DateUtils.isSameDay(dia, BusinessClock.today());
+    final esHoy = Dates.isSameDay(dia, BusinessClock.today());
     var trabajados = 0;
     var atrasoTotal = 0;
     var cantidad = 0;

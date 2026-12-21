@@ -9,7 +9,7 @@ import 'package:man_power_app/core/notifications/local_notifications.dart';
 import 'package:man_power_app/core/theme/app_theme.dart';
 import 'package:man_power_app/core/utils/business_clock.dart';
 import 'package:man_power_app/features/auth/domain/usuario.dart';
-import 'package:man_power_app/features/auth/presentation/auth_controller.dart';
+import 'package:man_power_app/features/auth/presentation/auth_view_model.dart';
 import 'package:man_power_app/features/vacaciones/data/api_vacaciones_repository.dart';
 import 'package:man_power_app/features/vacaciones/domain/vacaciones.dart';
 import 'package:man_power_app/features/vacaciones/domain/vacaciones_repository.dart';
@@ -102,7 +102,7 @@ class _Repo implements VacacionesRepository {
       _real.solicitarVacaciones(dias: dias, motivo: 'Preparado');
 }
 
-class _AuthFijo extends AuthController {
+class _AuthFijo extends AuthViewModel {
   _AuthFijo(this.usuario);
   final Usuario usuario;
 
@@ -137,13 +137,14 @@ Future<void> _abrir(
   addTearDown(() => tester.binding.setSurfaceSize(null));
   await tester.pumpWidget(
     ProviderScope(
+      retry: reintentoLectura,
       overrides: [
         ...appOverrides(
           prefs: prefs,
           config: const AppConfig(apiBaseUrl: 'https://test.local/api'),
         ),
         vacacionesRepositoryProvider.overrideWithValue(repo),
-        authControllerProvider.overrideWith(() => _AuthFijo(usuario)),
+        authViewModelProvider.overrideWith(() => _AuthFijo(usuario)),
         usuarioActualProvider.overrideWithValue(usuario),
         localNotificationsProvider.overrideWithValue(
           const SilentLocalNotifications(),
@@ -169,6 +170,10 @@ Future<void> _tocar(WidgetTester tester, String texto) async {
 }
 
 void main() {
+  // El backend falso crea sus datos según la fecha de hoy: se fija antes de
+  // preparar solicitudes para que las pruebas no dependan del día real.
+  setUp(() => BusinessClock.nowUtc = () => DateTime.utc(2026, 12, 8, 15));
+
   testWidgets('editar solo el motivo conserva los días exactos', (
     tester,
   ) async {
@@ -196,6 +201,49 @@ void main() {
       dias.map((d) => (d.fecha, d.jornada)),
     );
     await tester.pump(const Duration(seconds: 2));
+  });
+
+  group('editar solo el motivo y se pierde la respuesta', () {
+    final dias = [
+      DiaSolicitud(
+        fecha: DateTime(2027, 1, 11),
+        jornada: JornadaVacacion.completa,
+      ),
+    ];
+
+    testWidgets('si no llegó al servidor, no se da por guardada', (
+      tester,
+    ) async {
+      final repo = _Repo();
+      final original = await tester.runAsync(() => repo.sembrar(dias));
+      repo.sinConexion = true;
+      await _abrir(
+        tester,
+        repo,
+        modo: ModoSolicitud.editar,
+        solicitud: original,
+      );
+      await tester.enterText(find.byType(TextField), 'Viaje familiar');
+      await _tocar(tester, 'Guardar cambios');
+      expect(find.textContaining('actualizada'), findsNothing);
+      expect(find.textContaining('Todavía no aparece'), findsOneWidget);
+    });
+
+    testWidgets('si se guardó, se confirma', (tester) async {
+      final repo = _Repo();
+      final original = await tester.runAsync(() => repo.sembrar(dias));
+      repo.perderRespuesta = true;
+      await _abrir(
+        tester,
+        repo,
+        modo: ModoSolicitud.editar,
+        solicitud: original,
+      );
+      await tester.enterText(find.byType(TextField), 'Viaje familiar');
+      await _tocar(tester, 'Guardar cambios');
+      expect(find.textContaining('actualizada'), findsOneWidget);
+      await tester.pump(const Duration(seconds: 2));
+    });
   });
 
   testWidgets('el saldo excedido avisa pero permite enviar', (tester) async {

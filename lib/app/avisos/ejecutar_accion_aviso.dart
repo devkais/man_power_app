@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../features/actualizacion/presentation/actualizar_sheet.dart';
-import '../../features/vacaciones/presentation/detalle_solicitud_sheet.dart';
+import '../../features/vacaciones/public/ui.dart';
 import '../../shared/domain/avisos/aviso.dart';
 
 /// Resuelve la acción de un aviso. El `switch` es exhaustivo: una acción

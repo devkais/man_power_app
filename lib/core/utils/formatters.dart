@@ -1,4 +1,5 @@
-import 'package:flutter/material.dart';
+import 'clock_time.dart';
+import 'dates.dart';
 
 /// Formatos de fecha/hora en español neutro, según la guía de contenido:
 /// `14 dic 2026`, `08:58 a.m.`, `Lun 7 dic`, `Viernes 4 dic`.
@@ -72,7 +73,7 @@ abstract final class Fmt {
 
   /// `16 oct 2026` o `10 – 11 jul 2026` o `28 dic – 2 ene 2027`.
   static String dateRange(DateTime start, DateTime end) {
-    if (DateUtils.isSameDay(start, end)) return date(start);
+    if (Dates.isSameDay(start, end)) return date(start);
     if (start.year == end.year && start.month == end.month) {
       return '${start.day} – ${end.day} ${_monthsShort[end.month - 1]} ${end.year}';
     }
@@ -83,17 +84,17 @@ abstract final class Fmt {
   }
 
   /// `07:28` (24 h) o `--:--` si no hay marca.
-  static String time(TimeOfDay? t) =>
+  static String time(ClockTime? t) =>
       t == null ? '--:--' : '${_two(t.hour)}:${_two(t.minute)}';
 
   /// `07:29 a.m.`
-  static String time12(TimeOfDay t) {
-    final h = t.hourOfPeriod == 0 ? 12 : t.hourOfPeriod;
-    return '${_two(h)}:${_two(t.minute)} ${t.period == DayPeriod.am ? 'a.m.' : 'p.m.'}';
+  static String time12(ClockTime t) {
+    final h = t.hour % 12 == 0 ? 12 : t.hour % 12;
+    return '${_two(h)}:${_two(t.minute)} ${t.hour < 12 ? 'a.m.' : 'p.m.'}';
   }
 
   /// `07:30 – 16:30`
-  static String timeRange(TimeOfDay a, TimeOfDay b, {String sep = ' – '}) =>
+  static String timeRange(ClockTime a, ClockTime b, {String sep = ' – '}) =>
       '${time(a)}$sep${time(b)}';
 
   /// `1 día` / `3 días`

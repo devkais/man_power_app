@@ -1,5 +1,16 @@
 # native_glass_navbar
 
+> [!IMPORTANT]
+> This directory contains a locally modified copy of native_glass_navbar
+> 1.2.0 used by the KAIS app.
+>
+> See [README_KAIS.md](README_KAIS.md) (in Spanish) for the local changes,
+> how the app integrates the bar, compatibility and maintenance.
+>
+> The installation instructions below describe the upstream package. KAIS
+> uses a local path dependency (`path: packages/native_glass_navbar`); do not
+> replace it with the pub.dev version or the local changes will be lost.
+
 A Flutter plugin that brings the native iOS Liquid Glass style navigation bar to your Flutter apps.
 
 This package uses [platform views and method channels](https://docs.flutter.dev/platform-integration/ios/platform-views) to render the actual native iOS `UITabBar`. This means no more of that uncanny valley effect that you often get with custom Flutter implementations.

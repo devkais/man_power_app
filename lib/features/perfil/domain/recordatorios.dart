@@ -13,6 +13,10 @@ class Recordatorios {
   final bool almuerzo;
   final bool estadoVacaciones;
 
+  /// Entrada y almuerzo avisan a una hora fija: necesitan alarmas exactas.
+  /// El de vacaciones no.
+  bool get conHora => entradaManana || almuerzo;
+
   Recordatorios copyWith({
     bool? entradaManana,
     bool? almuerzo,

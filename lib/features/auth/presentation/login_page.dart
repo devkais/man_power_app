@@ -5,7 +5,7 @@ import '../../../core/errors/app_exception.dart';
 import '../../../core/extensions/context_extensions.dart';
 import '../../../core/theme/tokens/app_spacing.dart';
 import '../../../core/widgets/widgets.dart';
-import 'auth_controller.dart';
+import 'auth_view_model.dart';
 
 class LoginPage extends ConsumerStatefulWidget {
   const LoginPage({super.key});
@@ -38,7 +38,7 @@ class _LoginPageState extends ConsumerState<LoginPage> {
     });
     try {
       await ref
-          .read(authControllerProvider.notifier)
+          .read(authViewModelProvider.notifier)
           .signIn(_username.text, _password.text);
       if (mounted) setState(() => _success = 'Sesión iniciada correctamente.');
     } on AppException catch (e) {

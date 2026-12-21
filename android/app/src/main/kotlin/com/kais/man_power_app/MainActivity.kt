@@ -22,6 +22,19 @@ import java.security.MessageDigest
  * - abrirUrl: respaldo, abre la página de descargas en el navegador.
  */
 class MainActivity : FlutterActivity() {
+    /**
+     * Al recuperar el foco (volver del bloqueo de pantalla, de otra app o de
+     * un diálogo del sistema) se piden de nuevo los márgenes de las barras.
+     * En Android 10 (EMUI) Flutter puede quedarse con los márgenes calculados
+     * mientras la pantalla de bloqueo ocultaba la navegación: el margen
+     * inferior queda en 0 y la barra de la app se dibuja debajo de los
+     * botones atrás / inicio / recientes.
+     */
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) window.decorView.requestApplyInsets()
+    }
+
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "kais/actualizacion")

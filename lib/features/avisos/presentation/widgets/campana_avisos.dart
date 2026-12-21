@@ -1,9 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../core/widgets/widgets.dart';
-import 'avisos_providers.dart';
-import 'bandeja_sheet.dart';
+import '../../../../core/widgets/widgets.dart';
+import '../avisos_providers.dart';
+import '../bandeja_sheet.dart';
 import 'mascota_flotante.dart';
 
 /// Campana de avisos para el encabezado. Solo aparece con la mascota

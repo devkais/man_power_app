@@ -5,6 +5,7 @@ import 'package:timezone/data/latest_10y.dart' as tz_data;
 import 'package:timezone/timezone.dart' as tz;
 
 import '../utils/business_clock.dart';
+import '../utils/clock_time.dart';
 
 /// Notificaciones locales del dispositivo (recordatorios). Las horas se
 /// interpretan en la zona del negocio ([BusinessClock.zona]), sin importar la
@@ -25,7 +26,7 @@ abstract interface class LocalNotifications {
   Future<void> programarSemanal({
     required int id,
     required int diaSemana,
-    required TimeOfDay hora,
+    required ClockTime hora,
     required String titulo,
     required String cuerpo,
   });
@@ -120,7 +121,7 @@ class PluginLocalNotifications implements LocalNotifications {
   Future<void> programarSemanal({
     required int id,
     required int diaSemana,
-    required TimeOfDay hora,
+    required ClockTime hora,
     required String titulo,
     required String cuerpo,
   }) async {
@@ -210,7 +211,7 @@ class SilentLocalNotifications implements LocalNotifications {
   Future<void> programarSemanal({
     required int id,
     required int diaSemana,
-    required TimeOfDay hora,
+    required ClockTime hora,
     required String titulo,
     required String cuerpo,
   }) async {}

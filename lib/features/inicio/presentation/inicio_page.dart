@@ -3,34 +3,33 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 
-import '../../../app/router/app_routes.dart';
 import '../../../core/extensions/context_extensions.dart';
 import '../../../core/theme/tokens/app_spacing.dart';
 import '../../../core/utils/business_clock.dart';
 import '../../../core/utils/business_day.dart';
+import '../../../core/utils/dates.dart';
 import '../../../core/utils/formatters.dart';
 import '../../../core/widgets/widgets.dart';
 import '../../../shared/presentation/async_value_view.dart';
 import '../../../shared/presentation/empleado_header.dart';
 import '../../../shared/presentation/refrescar.dart';
-import '../../asistencias/domain/asistencia.dart';
-import '../../asistencias/domain/jornada_en_vivo.dart';
-import '../../asistencias/presentation/asistencias_providers.dart';
-import '../../asistencias/presentation/widgets/detalle_jornada_sheet.dart';
-import '../../asistencias/presentation/widgets/estado_asistencia_label.dart';
-import '../../asistencias/presentation/widgets/tramos_del_dia.dart';
+import '../../asistencias/public/domain.dart';
+import '../../asistencias/public/providers.dart';
+import '../../asistencias/public/ui.dart';
 import '../../auth/domain/usuario.dart';
-import '../../auth/presentation/auth_controller.dart';
-import '../../vacaciones/presentation/detalle_solicitud_sheet.dart';
-import '../../vacaciones/presentation/solicitar_vacaciones_sheet.dart';
-import '../../vacaciones/presentation/vacaciones_providers.dart';
-import '../../vacaciones/presentation/widgets/solicitud_tile.dart';
+import '../../auth/presentation/auth_view_model.dart';
+import '../../vacaciones/public/providers.dart';
+import '../../vacaciones/public/ui.dart';
+import 'jornada_hoy_view_model.dart';
 
 /// Inicio: jornada de hoy, resumen de vacaciones y asistencias recientes.
 class InicioPage extends ConsumerWidget {
-  const InicioPage({super.key});
+  const InicioPage({super.key, required this.verAsistencias});
+
+  /// Abre la pestaña Asistencias. La navegación la decide `app/` (ver
+  /// `app_destinations.dart`): Inicio no conoce las rutas.
+  final void Function(BuildContext context) verAsistencias;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -38,17 +37,17 @@ class InicioPage extends ConsumerWidget {
       header: const EmpleadoHeader(),
       body: RefreshIndicator.adaptive(
         onRefresh: () async {
-          refrescarTodo(ref);
+          ref.read(refrescarDatosProvider)();
           await ref.read(
             reporteAsistenciasProvider(ref.read(periodoRecienteProvider))
                 .future,
           );
         },
-        child: const PageScrollView(
+        child: PageScrollView(
           children: [
-            _JornadaHoySection(),
-            _VacacionesSection(),
-            _AsistenciasRecientesSection(),
+            const _JornadaHoySection(),
+            const _VacacionesSection(),
+            _AsistenciasRecientesSection(verAsistencias: verAsistencias),
           ],
         ),
       ),
@@ -63,13 +62,7 @@ class _JornadaHoySection extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final jornada = ref.watch(jornadaHoyProvider);
-    final marcaciones = ref.watch(marcacionesHoyProvider);
-    // Plantilla mientras la API no calcula los tramos de hoy.
-    final plantilla =
-        ref.watch(tramosReferenciaProvider).value ?? const <TramoJornada>[];
-    final huecos = ref.watch(marcasHoyProvider) ?? const <int?>[];
-    final hoy = ref.watch(businessDayProvider);
+    final jornada = ref.watch(jornadaHoyViewModelProvider);
     final colors = context.colors;
 
     return Container(
@@ -81,38 +74,15 @@ class _JornadaHoySection extends ConsumerWidget {
       ),
       child: AsyncValueView(
         value: jornada,
-        onRetry: () => refrescarAsistencias(ref),
-        data: (dia) {
-          final marcas = marcaciones.value?.data ?? const <Marcacion>[];
-          final tramos = dia?.tramos ?? const <TramoJornada>[];
-          final referencia = tramos.isNotEmpty ? tramos : plantilla;
-          final entrada = dia?.entradaEsperada;
-
-          final exigibles = dia?.minutosExigibles ?? 0;
-          final duracionPlantilla = referencia.fold<int>(
-            0,
-            (s, t) =>
-                s +
-                minutoDeHora(t.finEsperado)! -
-                minutoDeHora(t.inicioEsperado)!,
-          );
-          final requeridos = exigibles > 0
-              ? exigibles
-              : duracionPlantilla > 0
-              ? duracionPlantilla
-              : jornadaPorDefectoMin;
-          final esperadas = <int?>[
-            for (final t in referencia) ...[
-              minutoDeHora(t.inicioEsperado),
-              minutoDeHora(t.finEsperado),
-            ],
-          ];
-          if (esperadas.isNotEmpty) {
-            esperadas[0] = minutoDeHora(entrada) ?? esperadas[0];
-          }
+        onRetry: ref.read(refrescarAsistenciasProvider),
+        data: (j) {
+          final dia = j.dia;
+          final huecos = j.huecos;
+          final requeridos = j.requeridos;
+          final esperadas = j.esperadas;
 
           final Widget pildoras;
-          if (marcaciones.hasError && !marcaciones.hasValue && tramos.isEmpty) {
+          if (j.errorMarcaciones) {
             pildoras = Text(
               'No se pudieron cargar las marcaciones de hoy.',
               style: context.mono(colors.error),
@@ -149,8 +119,8 @@ class _JornadaHoySection extends ConsumerWidget {
                           child: Text('Hoy', style: context.text.headlineLarge),
                         ),
                         _ChipEstado(
-                          estado: EstadoJornadaHoy.de(huecos),
-                          fecha: Fmt.shortDay(hoy),
+                          estado: j.estado,
+                          fecha: Fmt.shortDay(j.hoy),
                         ),
                       ],
                     ),
@@ -160,22 +130,22 @@ class _JornadaHoySection extends ConsumerWidget {
                       ahora: ahora,
                       requeridos: requeridos,
                     ),
-                    if (referencia.isNotEmpty) ...[
+                    if (j.referencia.isNotEmpty) ...[
                       const SizedBox(height: AppSpacing.md),
                       _LineaJornada(
-                        tramos: referencia,
-                        ahora: huecos.any((m) => m != null) ? ahora : null,
+                        tramos: j.referencia,
+                        ahora: j.hayMarcas ? ahora : null,
                       ),
                     ],
                     const SizedBox(height: AppSpacing.md),
                     if (huecos.isEmpty)
                       pildoras
-                    else if (tramos.isNotEmpty)
-                      MarcasEnPildoras.deTramos(tramos, tonos: tonos)
+                    else if (j.tramos.isNotEmpty)
+                      MarcasEnPildoras.deTramos(j.tramos, tonos: tonos)
                     else
                       MarcasEnPildoras.deMarcas(
-                        [for (final m in marcas.reversed) m.fecha],
-                        plantilla.isEmpty ? 2 : plantilla.length * 2,
+                        [for (final m in j.marcas.reversed) m.fecha],
+                        j.plantilla.isEmpty ? 2 : j.plantilla.length * 2,
                         tonos: tonos,
                       ),
                   ],
@@ -186,25 +156,6 @@ class _JornadaHoySection extends ConsumerWidget {
         },
       ),
     );
-  }
-}
-
-/// Situación de la jornada según cuántas marcas hay de las esperadas.
-enum EstadoJornadaHoy {
-  sinMarcas('Sin marcar'),
-  enJornada('En jornada'),
-  enPausa('En almuerzo'),
-  completa('Jornada completa');
-
-  const EstadoJornadaHoy(this.etiqueta);
-
-  final String etiqueta;
-
-  static EstadoJornadaHoy de(List<int?> marcas) {
-    final n = marcas.where((m) => m != null).length;
-    if (n == 0) return sinMarcas;
-    if (n >= marcas.length) return completa;
-    return n.isOdd ? enJornada : enPausa;
   }
 }
 
@@ -541,7 +492,7 @@ class _VacacionesSection extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final estado = ref.watch(vacacionesProvider);
+    final estado = ref.watch(vacacionesViewModelProvider);
     final usuario = ref.watch(usuarioActualProvider);
     final colors = context.colors;
 
@@ -560,7 +511,7 @@ class _VacacionesSection extends ConsumerWidget {
         const SizedBox(height: AppSpacing.md),
         AsyncValueView(
           value: estado,
-          onRetry: () => ref.invalidate(vacacionesProvider),
+          onRetry: () => ref.invalidate(vacacionesViewModelProvider),
           data: (data) {
             final saldo = data.saldo;
             final ultima = data.ultimaSolicitud;
@@ -632,7 +583,9 @@ class _VacacionesSection extends ConsumerWidget {
 // ── Asistencias recientes ──────────────────────────────────────────────────
 
 class _AsistenciasRecientesSection extends ConsumerWidget {
-  const _AsistenciasRecientesSection();
+  const _AsistenciasRecientesSection({required this.verAsistencias});
+
+  final void Function(BuildContext context) verAsistencias;
 
   static const _maximo = 3;
 
@@ -650,13 +603,13 @@ class _AsistenciasRecientesSection extends ConsumerWidget {
           title: 'Asistencias recientes',
           trailing: LinkButton(
             label: 'Ver todas',
-            onPressed: () => context.go(AppRoutes.asistencias),
+            onPressed: () => verAsistencias(context),
           ),
         ),
         const SizedBox(height: AppSpacing.sm),
         AsyncValueView(
           value: reporte,
-          onRetry: () => refrescarAsistencias(ref),
+          onRetry: ref.read(refrescarAsistenciasProvider),
           data: (r) {
             // Días anteriores a hoy que tengan jornada (no libres).
             final recientes = r.diasRecientes
@@ -664,7 +617,7 @@ class _AsistenciasRecientesSection extends ConsumerWidget {
                   (d) =>
                       d.visibleEnListas &&
                       d.tramos.isNotEmpty &&
-                      !DateUtils.isSameDay(d.fecha, hoy),
+                      !Dates.isSameDay(d.fecha, hoy),
                 )
                 .take(_maximo)
                 .toList();

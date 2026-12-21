@@ -5,8 +5,8 @@ import '../../../core/network/network_providers.dart';
 import '../../../core/utils/business_day.dart';
 import '../data/api_asistencias_repository.dart';
 import '../domain/asistencia.dart';
-import '../domain/jornada_en_vivo.dart';
 import '../domain/asistencias_repository.dart';
+import '../domain/jornada_en_vivo.dart';
 
 final asistenciasRepositoryProvider = Provider<AsistenciasRepository>(
   (ref) => ApiAsistenciasRepository(ref.watch(apiClientProvider)),
@@ -135,11 +135,13 @@ final marcasHoyProvider = Provider.autoDispose<List<int?>?>((ref) {
 
 /// Vuelve a pedir las consultas de asistencia en uso. Como son autoDispose,
 /// solo existen (y se recargan) las que alguna pantalla está mostrando.
-void refrescarAsistencias(WidgetRef ref) {
-  ref.read(businessDayProvider.notifier).check();
-  ref.invalidate(reporteAsistenciasProvider);
-  ref.invalidate(marcacionesProvider);
-}
+final refrescarAsistenciasProvider = Provider<void Function()>(
+  (ref) => () {
+    ref.read(businessDayProvider.notifier).check();
+    ref.invalidate(reporteAsistenciasProvider);
+    ref.invalidate(marcacionesProvider);
+  },
+);
 
 /// Tramos de referencia del horario: los de hoy o, si la API aún no los
 /// calculó, los del último día que los tenga (sirven para el almuerzo, las

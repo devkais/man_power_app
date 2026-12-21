@@ -1,6 +1,6 @@
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:man_power_app/core/utils/formatters.dart';
+import 'package:man_power_app/core/utils/clock_time.dart';
 
 void main() {
   test('formatos en español', () {
@@ -11,9 +11,9 @@ void main() {
       Fmt.dateRange(DateTime(2026, 7, 10), DateTime(2026, 7, 11)),
       '10 – 11 jul 2026',
     );
-    expect(Fmt.time(const TimeOfDay(hour: 7, minute: 5)), '07:05');
+    expect(Fmt.time(const ClockTime(hour: 7, minute: 5)), '07:05');
     expect(Fmt.time(null), '--:--');
-    expect(Fmt.time12(const TimeOfDay(hour: 13, minute: 0)), '01:00 p.m.');
+    expect(Fmt.time12(const ClockTime(hour: 13, minute: 0)), '01:00 p.m.');
     expect(Fmt.days(1), '1 día');
     expect(Fmt.days(3), '3 días');
   });

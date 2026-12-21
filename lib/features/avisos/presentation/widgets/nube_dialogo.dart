@@ -1,9 +1,9 @@
 import 'package:flutter/material.dart';
 
-import '../../../core/extensions/context_extensions.dart';
-import '../../../core/theme/tokens/app_spacing.dart';
-import '../../../shared/domain/avisos/aviso.dart';
-import 'bandeja_sheet.dart';
+import '../../../../core/extensions/context_extensions.dart';
+import '../../../../core/theme/tokens/app_spacing.dart';
+import '../../../../shared/domain/avisos/aviso.dart';
+import '../bandeja_sheet.dart';
 
 /// Nube de diálogo de la mascota: la frase del aviso, completa.
 class NubeDialogo extends StatelessWidget {

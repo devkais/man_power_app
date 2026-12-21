@@ -7,6 +7,7 @@ import '../../../core/theme/tokens/app_spacing.dart';
 import '../../../core/widgets/widgets.dart';
 import '../../../shared/domain/avisos/aviso.dart';
 import 'avisos_providers.dart';
+import 'widgets/ejecutar_accion_aviso.dart';
 
 /// Abre la bandeja con todos los avisos vigentes.
 Future<void> showBandejaAvisos(BuildContext context) =>

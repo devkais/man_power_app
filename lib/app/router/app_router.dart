@@ -3,7 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
-import '../../features/auth/presentation/auth_controller.dart';
+import '../../features/auth/presentation/auth_view_model.dart';
 import '../../features/auth/presentation/login_page.dart';
 import '../../features/auth/presentation/splash_page.dart';
 import '../shell/main_shell.dart';
@@ -17,8 +17,8 @@ final appRouterProvider = Provider<GoRouter>((ref) {
   // `null` = restaurando la sesión guardada (se muestra el splash).
   bool? estado(AsyncValue<Object?> s) =>
       s.isLoading && !s.hasValue ? null : s.value != null;
-  final sesion = ValueNotifier<bool?>(estado(ref.read(authControllerProvider)));
-  ref.listen(authControllerProvider, (_, s) => sesion.value = estado(s));
+  final sesion = ValueNotifier<bool?>(estado(ref.read(authViewModelProvider)));
+  ref.listen(authViewModelProvider, (_, s) => sesion.value = estado(s));
   ref.onDispose(sesion.dispose);
 
   return GoRouter(

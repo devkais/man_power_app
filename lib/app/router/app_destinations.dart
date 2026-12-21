@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
 
 import '../../features/asistencias/presentation/asistencias_page.dart';
 import '../../features/inicio/presentation/inicio_page.dart';
@@ -39,7 +40,9 @@ final List<AppDestination> appDestinations = [
     selectedIcon: Icons.home_rounded,
     simbolo: 'house',
     simboloSeleccionado: 'house.fill',
-    builder: (_) => const InicioPage(),
+    builder: (_) => InicioPage(
+      verAsistencias: (context) => context.go(AppRoutes.asistencias),
+    ),
   ),
   AppDestination(
     path: AppRoutes.vacaciones,

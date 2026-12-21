@@ -4,12 +4,13 @@ import 'dart:io';
 
 import 'package:http/http.dart' as http;
 
+import '../domain/releases_repository.dart';
 import '../domain/version_publicada.dart';
 
 /// Lee los releases públicos de GitHub (no la API de KAIS ni la API de
 /// GitHub: la descarga directa no tiene límite de consultas).
-class ReleasesRepository {
-  ReleasesRepository(this._http);
+class GithubReleasesRepository implements ReleasesRepository {
+  GithubReleasesRepository(this._http);
 
   final http.Client _http;
 
@@ -20,6 +21,10 @@ class ReleasesRepository {
   /// Respaldo: la página de descargas, para instalar a mano.
   static const pagina = 'https://github.com/$repo/releases/latest';
 
+  @override
+  String get paginaDescargas => pagina;
+
+  @override
   Future<VersionPublicada> ultima() async {
     final r = await _http
         .get(Uri.parse(versionJson))
@@ -32,14 +37,15 @@ class ReleasesRepository {
     );
   }
 
-  /// Descarga [apk] en [destino] informando el avance (0→1). Escribe en un
-  /// archivo temporal y solo lo renombra al terminar completo.
+  /// Escribe en un archivo temporal y solo lo renombra al terminar completo.
+  @override
   Future<void> descargar(
     ApkPublicado apk,
-    File destino, {
+    String ruta, {
     required void Function(double) onProgreso,
   }) async {
-    final temporal = File('${destino.path}.parcial');
+    final destino = File(ruta);
+    final temporal = File('$ruta.parcial');
     final respuesta = await _http
         .send(http.Request('GET', Uri.parse(apk.url)))
         .timeout(const Duration(seconds: 30));

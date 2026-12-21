@@ -7,10 +7,9 @@ import '../../core/notifications/ids_notificaciones.dart';
 import '../../core/notifications/local_notifications.dart';
 import '../../core/utils/formatters.dart';
 import '../../features/avisos/presentation/avisos_providers.dart';
-import '../../features/perfil/presentation/perfil_providers.dart';
-import '../../features/vacaciones/domain/cambios_solicitudes.dart';
-import '../../features/vacaciones/domain/vacaciones.dart';
-import '../../features/vacaciones/presentation/cambios_vacaciones_providers.dart';
+import '../../features/perfil/presentation/recordatorios_view_model.dart';
+import '../../features/vacaciones/public/domain.dart';
+import '../../features/vacaciones/public/providers.dart';
 
 /// `true` si la app está en pantalla (la mascota puede hablar). Se puede
 /// reemplazar en pruebas.
@@ -35,7 +34,7 @@ final appEnPantallaProvider = Provider<bool Function()>(
 /// ocultar el detalle) y no dice quién resolvió.
 final anunciarVacacionesProvider = Provider.autoDispose<void>((ref) {
   final eventos = ref.watch(cambiosVacacionesProvider);
-  final preferencias = ref.watch(recordatoriosProvider).value;
+  final preferencias = ref.watch(recordatoriosViewModelProvider).value;
   // Hasta saber si el usuario quiere notificaciones no se decide nada.
   if (preferencias == null) return;
   final pendientes = eventos.where((e) => !e.notificado).toList();

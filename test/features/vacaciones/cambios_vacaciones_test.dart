@@ -1,22 +1,24 @@
-import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:man_power_app/app/avisos/anunciar_vacaciones.dart';
 import 'package:man_power_app/app/bootstrap.dart';
 import 'package:man_power_app/core/config/app_config.dart';
+import 'package:man_power_app/core/network/api_exception.dart';
 import 'package:man_power_app/core/network/network_providers.dart';
 import 'package:man_power_app/core/notifications/local_notifications.dart';
 import 'package:man_power_app/core/storage/token_storage.dart';
 import 'package:man_power_app/core/utils/business_clock.dart';
-import 'package:man_power_app/features/auth/presentation/auth_controller.dart';
+import 'package:man_power_app/features/auth/presentation/auth_view_model.dart';
 import 'package:man_power_app/features/avisos/presentation/avisos_providers.dart';
-import 'package:man_power_app/features/perfil/presentation/perfil_providers.dart';
+import 'package:man_power_app/features/perfil/presentation/recordatorios_view_model.dart';
 import 'package:man_power_app/features/vacaciones/domain/vacaciones.dart';
 import 'package:man_power_app/features/vacaciones/presentation/cambios_vacaciones_providers.dart';
-import 'package:man_power_app/features/vacaciones/presentation/vacaciones_providers.dart';
+import 'package:man_power_app/features/vacaciones/presentation/vacaciones_view_model.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../support/fake_api_backend.dart';
+
+import 'package:man_power_app/core/utils/clock_time.dart';
 
 class _Notificaciones implements LocalNotifications {
   final mostradas = <(String, String, bool)>[];
@@ -31,7 +33,7 @@ class _Notificaciones implements LocalNotifications {
   Future<void> programarSemanal({
     required int id,
     required int diaSemana,
-    required TimeOfDay hora,
+    required ClockTime hora,
     required String titulo,
     required String cuerpo,
   }) async {}
@@ -60,6 +62,7 @@ Future<ProviderContainer> _arrancar(
   bool enPantalla = false,
 }) async {
   final container = ProviderContainer(
+    retry: reintentoLectura,
     overrides: [
       ...appOverrides(
         prefs: prefs,
@@ -71,14 +74,14 @@ Future<ProviderContainer> _arrancar(
       appEnPantallaProvider.overrideWithValue(() => enPantalla),
     ],
   );
-  await container.read(authControllerProvider.future);
+  await container.read(authViewModelProvider.future);
   await container
-      .read(authControllerProvider.notifier)
+      .read(authViewModelProvider.notifier)
       .signIn('mgarcia', 'secreto');
   container.listen(anunciarVacacionesProvider, (_, _) {});
   container.listen(avisosProvider, (_, _) {});
-  await container.read(recordatoriosProvider.future);
-  await container.read(vacacionesProvider.future);
+  await container.read(recordatoriosViewModelProvider.future);
+  await container.read(vacacionesViewModelProvider.future);
   await _esperar();
   return container;
 }
@@ -101,8 +104,8 @@ void main() {
     expect(c.read(cambiosVacacionesProvider), isEmpty);
 
     backend.resolverSolicitud(25, 'APROBADA');
-    c.invalidate(vacacionesProvider);
-    await c.read(vacacionesProvider.future);
+    c.invalidate(vacacionesViewModelProvider);
+    await c.read(vacacionesViewModelProvider.future);
     await _esperar();
 
     final avisos = c.read(avisosProvider);
@@ -122,8 +125,8 @@ void main() {
     addTearDown(c.dispose);
 
     backend.resolverSolicitud(25, 'RECHAZADA');
-    c.invalidate(vacacionesProvider);
-    await c.read(vacacionesProvider.future);
+    c.invalidate(vacacionesViewModelProvider);
+    await c.read(vacacionesViewModelProvider.future);
     await _esperar();
 
     expect(
@@ -142,16 +145,16 @@ void main() {
     addTearDown(c.dispose);
 
     backend.fallarSolicitudes = true;
-    c.invalidate(vacacionesProvider);
-    c.listen(vacacionesProvider, (_, _) {});
+    c.invalidate(vacacionesViewModelProvider);
+    c.listen(vacacionesViewModelProvider, (_, _) {});
     await _esperar();
-    expect(c.read(vacacionesProvider).hasError, isTrue);
+    expect(c.read(vacacionesViewModelProvider).hasError, isTrue);
     await _esperar();
 
     // Vuelve: nada se tomó como "nueva" ni cambió.
     backend.fallarSolicitudes = false;
-    c.invalidate(vacacionesProvider);
-    await c.read(vacacionesProvider.future);
+    c.invalidate(vacacionesViewModelProvider);
+    await c.read(vacacionesViewModelProvider.future);
     await _esperar();
     expect(c.read(cambiosVacacionesProvider), isEmpty);
     expect(notis.mostradas, isEmpty);
@@ -164,8 +167,8 @@ void main() {
     final notis = _Notificaciones();
     final c1 = await _arrancar(prefs, backend, notis);
     backend.resolverSolicitud(25, 'APROBADA');
-    c1.invalidate(vacacionesProvider);
-    await c1.read(vacacionesProvider.future);
+    c1.invalidate(vacacionesViewModelProvider);
+    await c1.read(vacacionesViewModelProvider.future);
     await _esperar();
     final id = c1.read(avisosProvider).single.id;
     c1.read(estadosAvisosProvider.notifier).marcarHablado(id);
@@ -177,7 +180,7 @@ void main() {
     expect(c2.read(estadosAvisosProvider.notifier).de(id).hablado, isTrue);
     expect(notis.mostradas, hasLength(1));
     expect(
-      c2.read(vacacionesProvider).value!.porId(25)!.estado,
+      c2.read(vacacionesViewModelProvider).value!.porId(25)!.estado,
       EstadoSolicitud.aprobada,
     );
   });
@@ -189,14 +192,14 @@ void main() {
     final c = await _arrancar(prefs, backend, notis);
     addTearDown(c.dispose);
     backend.resolverSolicitud(25, 'APROBADA');
-    c.invalidate(vacacionesProvider);
-    await c.read(vacacionesProvider.future);
+    c.invalidate(vacacionesViewModelProvider);
+    await c.read(vacacionesViewModelProvider.future);
     await _esperar();
     final id = c.read(avisosProvider).single.id;
     c.read(estadosAvisosProvider.notifier).descartar(id);
 
     // Otra cuenta (id distinto) en el mismo teléfono: registros separados.
-    final usuarioId = c.read(authControllerProvider).value!.id;
+    final usuarioId = c.read(authViewModelProvider).value!.id;
     expect(prefs.getString('avisos-estados-v1-$usuarioId'), isNotNull);
     expect(prefs.getString('avisos-estados-v1-${usuarioId + 1}'), isNull);
     expect(prefs.getString('vacaciones-registro-v1-${usuarioId + 1}'), isNull);
