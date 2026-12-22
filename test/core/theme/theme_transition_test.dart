@@ -45,6 +45,17 @@ void main() {
       expect(bounds.center.dx, closeTo(origin.dx, 5));
       expect(bounds.center.dy, closeTo(origin.dy, 5));
     });
+
+    test('la gota ondula sin perder su tamaño ni su centro', () {
+      final blob = LiquidBlob(random: math.Random(3));
+      for (final progress in [0.0, 0.5, 1.0]) {
+        final drop = blob.dropAt(progress, 40);
+        expect(drop.contains(Offset.zero), isTrue);
+        final bounds = drop.getBounds();
+        expect(bounds.shortestSide, greaterThan(40 * 2 * 0.7));
+        expect(bounds.longestSide, lessThan(40 * 2 * 1.3));
+      }
+    });
   });
 
   group('ThemeTransition', () {

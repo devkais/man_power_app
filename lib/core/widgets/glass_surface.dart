@@ -57,10 +57,21 @@ class PageScaffold extends StatelessWidget {
   /// Alto aproximado del contenido de la barra a escala de texto 1.0.
   final double headerContentHeight;
 
+  /// Margen de la barra por encima y por debajo de su contenido.
+  static const double headerVerticalPadding = AppSpacing.md;
+
+  /// Alto del contenido de la barra con el tamaño de texto actual. Lo usa
+  /// también quien necesita alinear algo con ella (el acceso).
+  static double headerHeightOf(BuildContext context, [double base = 40]) {
+    final scaled = MediaQuery.textScalerOf(context).scale(base);
+    return scaled < 40 ? 40 : scaled;
+  }
+
   @override
   Widget build(BuildContext context) {
-    final scaled = MediaQuery.textScalerOf(context).scale(headerContentHeight);
-    final double height = 24 + (scaled < 40 ? 40.0 : scaled);
+    final double height =
+        headerVerticalPadding * 2 +
+        headerHeightOf(context, headerContentHeight);
 
     return Scaffold(
       extendBodyBehindAppBar: true,
@@ -73,8 +84,8 @@ class PageScaffold extends StatelessWidget {
               height: height,
               child: Padding(
                 padding: const EdgeInsets.symmetric(
-                  horizontal: 20,
-                  vertical: 12,
+                  horizontal: AppSpacing.pageMargin,
+                  vertical: headerVerticalPadding,
                 ),
                 child: header,
               ),

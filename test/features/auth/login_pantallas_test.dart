@@ -17,13 +17,14 @@ Future<void> _abrirApp(
   Brightness brillo = Brightness.light,
   double escala = 1,
   double ancho = 390,
+  bool animaciones = false,
 }) async {
   tester.view.physicalSize = Size(ancho * 3, 2532);
   tester.view.devicePixelRatio = 3;
   addTearDown(tester.view.reset);
   final sistema = tester.platformDispatcher;
-  sistema.accessibilityFeaturesTestValue = const FakeAccessibilityFeatures(
-    disableAnimations: true,
+  sistema.accessibilityFeaturesTestValue = FakeAccessibilityFeatures(
+    disableAnimations: !animaciones,
   );
   sistema.platformBrightnessTestValue = brillo;
   sistema.textScaleFactorTestValue = escala;
@@ -84,7 +85,122 @@ List<String> _consultas(Celular celular, int desde) => [
 String _textoDe(WidgetTester tester, int campo) =>
     tester.widget<TextField>(find.byType(TextField).at(campo)).controller!.text;
 
+final _logo = find.bySemanticsLabel('Logo de KAIS');
+
 void main() {
+  for (final escala in [1.0, 2.0]) {
+    testWidgets('el logo del aviso está donde el de Inicio (texto ×$escala)', (
+      tester,
+    ) async {
+      final celular = Celular();
+      await _abrirApp(tester, celular, escala: escala);
+      final enLogin = tester.getRect(_logo);
+      await _enviarCredenciales(tester);
+      final enAviso = tester.getRect(_logo);
+      expect(enAviso.width, lessThan(enLogin.width));
+      expect(enAviso.bottom, lessThan(enLogin.top));
+
+      celular.backend.auth.aprobar('mgarcia', celular.installationId);
+      await _tocar(tester, 'Reintentar acceso');
+      expect(tester.getRect(_logo), enAviso);
+    });
+  }
+
+  testWidgets('el logo viaja al encabezado y vuelve; el reloj no se detiene', (
+    tester,
+  ) async {
+    Rect logo() => tester.getRect(find.byType(Image));
+    // Cuadro a cuadro: con el reloj en marcha nunca se asienta.
+    Future<List<Rect>> viaje() async => [
+      for (var i = 0; i < 80; i++)
+        await tester.pump(const Duration(milliseconds: 16)).then((_) => logo()),
+    ];
+    final celular = Celular();
+    await _abrirApp(tester, celular, animaciones: true);
+    final centro = logo();
+    await tester.enterText(find.byType(TextField).at(0), 'mgarcia');
+    await tester.enterText(find.byType(TextField).at(1), 'secreto123');
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Iniciar sesión'));
+
+    final ida = await viaje();
+    final encabezado = ida.last;
+    expect(encabezado.size, const Size(56, 32));
+    // Sale de donde estaba, sin un cuadro suelto en el destino, y solo avanza.
+    expect(ida.first.center, offsetMoreOrLessEquals(centro.center, epsilon: 1));
+    for (var i = 1; i < ida.length; i++) {
+      expect(ida[i].top, lessThanOrEqualTo(ida[i - 1].top + 0.01));
+      expect(ida[i].width, lessThanOrEqualTo(ida[i - 1].width + 0.01));
+    }
+    expect(ida.where((r) => r.width < 239 && r.width > 57), isNotEmpty);
+    expect(find.text('Celular pendiente'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 10));
+    expect(tester.hasRunningAnimations, isTrue);
+
+    await tester.tap(find.text('Cambiar cuenta'));
+    final vuelta = await viaje();
+    expect(vuelta.first.center.dy, lessThan(centro.top));
+    expect(vuelta.last, centro);
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('el logo da la vuelta desde donde va, sin saltos', (
+    tester,
+  ) async {
+    Rect logo() => tester.getRect(find.byType(Image));
+    final celular = Celular();
+    await _abrirApp(tester, celular, animaciones: true);
+    final centro = logo();
+    await tester.enterText(find.byType(TextField).at(0), 'mgarcia');
+    await tester.enterText(find.byType(TextField).at(1), 'secreto123');
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Iniciar sesión'));
+
+    var ultimo = logo();
+    while (ultimo.width > 150) {
+      await tester.pump(const Duration(milliseconds: 16));
+      ultimo = logo();
+    }
+    await tester.tap(find.text('Cambiar cuenta'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 16));
+    expect((logo().center - ultimo.center).distance, lessThan(12));
+    await tester.pumpAndSettle();
+    expect(logo(), centro);
+  });
+
+  testWidgets('el reintento dice que verifica y que sigue pendiente', (
+    tester,
+  ) async {
+    const sigue = 'Tu celular sigue pendiente de aprobación.';
+    final celular = Celular();
+    await _abrirApp(tester, celular);
+    await _enviarCredenciales(tester);
+    expect(find.text(sigue), findsNothing);
+
+    final respuesta = Completer<void>();
+    celular.backend.interceptarSiguiente('POST', '/auth/login', (
+      procesar,
+    ) async {
+      await respuesta.future;
+      return procesar();
+    });
+    await tester.tap(find.text('Reintentar acceso'));
+    // Sin animaciones el icono no gira: aun así se asienta.
+    await tester.pumpAndSettle();
+    expect(find.text('Verificando…'), findsOneWidget);
+    expect(find.text('Celular pendiente'), findsOneWidget);
+    respuesta.complete();
+    await tester.pumpAndSettle();
+    expect(find.text(sigue), findsOneWidget);
+    expect(find.text('Reintentar acceso'), findsOneWidget);
+
+    // Otra cuenta empieza de cero.
+    await _tocar(tester, 'Cambiar cuenta');
+    await _enviarCredenciales(tester);
+    expect(find.text(sigue), findsNothing);
+  });
+
   for (final (nombre, brillo, escala) in [
     ('claro', Brightness.light, 1.0),
     ('oscuro con texto ampliado', Brightness.dark, 2.0),

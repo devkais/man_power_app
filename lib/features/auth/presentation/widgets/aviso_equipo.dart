@@ -2,27 +2,29 @@ import 'package:flutter/material.dart';
 
 import '../../../../core/extensions/context_extensions.dart';
 import '../../../../core/theme/tokens/app_spacing.dart';
-import '../../../../core/widgets/widgets.dart';
 
 /// Composición común de los avisos sobre el celular en el login.
 class AvisoEquipo extends StatelessWidget {
   const AvisoEquipo({
     super.key,
-    required this.icono,
+    required this.ilustracion,
     required this.titulo,
     required this.texto,
     required this.acciones,
     this.textoAccesible,
-    this.error,
+    this.aviso,
   });
 
-  final IconData icono;
+  /// Decorativa: el lector de pantalla solo lee los textos.
+  final Widget ilustracion;
   final String titulo;
   final String texto;
 
   /// Lo que lee el lector de pantalla en lugar de [texto], si necesita más.
   final String? textoAccesible;
-  final String? error;
+
+  /// Resultado del último intento, encima de las acciones.
+  final Widget? aviso;
   final List<Widget> acciones;
 
   @override
@@ -30,7 +32,7 @@ class AvisoEquipo extends StatelessWidget {
     mainAxisSize: MainAxisSize.min,
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
-      Icon(icono, size: 48, color: context.colors.primary),
+      ExcludeSemantics(child: Center(child: ilustracion)),
       const SizedBox(height: AppSpacing.lg),
       // Sustituye al formulario: el lector de pantalla debe anunciarlo.
       Semantics(
@@ -39,10 +41,10 @@ class AvisoEquipo extends StatelessWidget {
         child: Text(
           titulo,
           textAlign: TextAlign.center,
-          style: context.text.headlineSmall,
+          style: context.text.displayMedium,
         ),
       ),
-      const SizedBox(height: AppSpacing.sm),
+      const SizedBox(height: AppSpacing.xs),
       Text(
         texto,
         semanticsLabel: textoAccesible,
@@ -51,9 +53,8 @@ class AvisoEquipo extends StatelessWidget {
           color: context.colors.onSurfaceVariant,
         ),
       ),
-      const SizedBox(height: AppSpacing.lg),
-      FeedbackBanner(message: error, type: FeedbackType.error),
-      if (error != null) const SizedBox(height: AppSpacing.lg),
+      const SizedBox(height: AppSpacing.section),
+      ?aviso,
       ...acciones,
     ],
   );

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../../../core/extensions/context_extensions.dart';
 import '../../../../core/widgets/widgets.dart';
 import 'aviso_equipo.dart';
 
@@ -16,7 +17,11 @@ class EquipoBloqueadoView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => AvisoEquipo(
-    icono: Icons.phonelink_erase_rounded,
+    ilustracion: Icon(
+      Icons.phonelink_erase_rounded,
+      size: 48,
+      color: context.colors.primary,
+    ),
     titulo: 'Celular bloqueado',
     texto: mensaje,
     acciones: [

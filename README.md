@@ -731,7 +731,8 @@ transversal o infraestructura, es un `Controller` (en `core/`, siempre
   si el celular está bloqueado y al salir. «Cambiar cuenta» también
   **cancela** el intento en curso (`cancelarIngreso`): su respuesta tardía no
   autentica y, si el token alcanzó a guardarse, se borra. El reintento tras la
-  aprobación es **solo manual** (sin sondeo: el contrato limita los intentos).
+  aprobación es **solo manual** (sin sondeo: el contrato limita los intentos);
+  si sigue sin aprobar, `EquipoPendiente(reintentado: true)` lo dice.
 - **Renovación.** `AuthViewModel.renovarSesion` llama a `POST /auth/refresh`
   dentro de `renovar`, sustituye el token y publica usuario y permisos (si no
   cambiaron no notifica) **en el mismo instante**, antes de soltar a quien
@@ -1185,7 +1186,7 @@ local; si se repite, pasa a los tokens.
 | Necesidad | Componente |
 |---|---|
 | Botón principal, enlace, botón circular | `PrimaryButton`, `LinkButton`, `CircleIconButton` |
-| Aviso sobre el celular en el login | `AvisoEquipo` (`EquipoPendienteView`, `EquipoBloqueadoView`, en `auth/presentation/widgets/`) |
+| Aviso sobre el celular en el login | `AvisoEquipo` (`EquipoPendienteView` con `RelojArena`, `EquipoBloqueadoView`, en `auth/presentation/widgets/`) |
 | Listas agrupadas y filas | `GroupedList`, `GroupedRow`, `GroupedTile`, `GroupedTextField` |
 | Hoja modal | `showAppBottomSheet`, `BottomSheetLayout`; `BottomSheetPage` si la hoja es una ruta |
 | Confirmación | `showConfirmDialog` |
@@ -1222,6 +1223,16 @@ local; si se repite, pasa a los tokens.
 6. Se comprueba en claro y oscuro, pantallas pequeñas y grandes, texto
    ampliado, lector de pantalla, movimiento reducido, carga, vacío y error, en
    Android e iOS.
+
+**Logo del acceso** ([`logo_acceso.dart`](lib/features/auth/presentation/widgets/logo_acceso.dart)):
+al sustituir el formulario por un aviso sobre el celular, el logo se derrite en
+una gota (`LiquidBlob.dropAt`), sube al encabezado y se vuelve a formar en el
+mismo lugar y tamaño que en Inicio (`AppLogo.header`,
+`PageScaffold.headerHeightOf`); con «Cambiar cuenta» regresa igual. El ritmo
+está en `_Fases` y la duración en `LogoAcceso.viaje`; el aviso espera
+`LogoAcceso.despeje` para aparecer. El login y las pestañas comparten esas
+medidas: cámbialas solo ahí. Con movimiento reducido
+ni el logo viaja, ni el reloj de arena corre, ni gira el icono de «Verificando…».
 
 **Transición de tema líquida** ([`lib/core/theme/transition/`](lib/core/theme/transition/)):
 al cambiar de tema, el nuevo se derrama desde el interruptor como una mancha
@@ -1435,7 +1446,7 @@ El contrato nuevo es una adición al original: lo que no menciona sigue vigente.
 
   | Respuesta | Qué se ve |
   |---|---|
-  | 403 `EQUIPO_PENDIENTE` | «Celular pendiente», con «Reintentar acceso» y «Cambiar cuenta» |
+  | 403 `EQUIPO_PENDIENTE` | «Celular pendiente», con «Reintentar acceso» y «Cambiar cuenta»; tras reintentar, además, que sigue pendiente |
   | 403 / 401 `EQUIPO_BLOQUEADO` | «Celular bloqueado», con «Cambiar cuenta»; con la sesión abierta, el motivo en el formulario |
   | 401 / 400 | Mensaje del servidor en el formulario |
   | 400 con `fieldErrors` de un dato del celular | «No se aceptaron los datos de este celular…» |
@@ -1995,6 +2006,7 @@ consulta y el envío. Las reglas del propio backend falso están en
 | Jornada vigente al cambiar el día · actualizar Asistencias al volver a la pestaña | `features/asistencias/jornada_vigente_test.dart`, `features/asistencias/al_volver_test.dart` |
 | Espera pedida por el servidor (429) y datos parciales | `features/asistencias/frescura_test.dart` |
 | Abrir Marcar desde un recordatorio | `app/notificaciones_navegacion_test.dart` |
+| Celular pendiente: el logo viaja líquido al lugar de Inicio y vuelve; movimiento reducido | `features/auth/login_pantallas_test.dart` |
 | Pestañas en claro y oscuro, texto ampliado y nombres para el lector de pantalla | `app/regresion_navegacion_test.dart` |
 
 La fluidez y el consumo real del reloj y del GPS solo se miden en un teléfono

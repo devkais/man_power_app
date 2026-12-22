@@ -9,6 +9,7 @@ import 'login_state.dart';
 import 'login_view_model.dart';
 import 'widgets/equipo_bloqueado.dart';
 import 'widgets/equipo_pendiente.dart';
+import 'widgets/logo_acceso.dart';
 
 class LoginPage extends ConsumerStatefulWidget {
   const LoginPage({super.key});
@@ -21,6 +22,7 @@ class _LoginPageState extends ConsumerState<LoginPage> {
   final _username = TextEditingController();
   final _password = TextEditingController();
   final _passwordFocus = FocusNode();
+  final _logo = GlobalKey(debugLabel: 'logo-acceso');
 
   @override
   void dispose() {
@@ -31,6 +33,14 @@ class _LoginPageState extends ConsumerState<LoginPage> {
     _passwordFocus.dispose();
     super.dispose();
   }
+
+  /// Arriba, el mismo margen que la barra de las pestañas.
+  static const _margen = EdgeInsets.fromLTRB(
+    AppSpacing.pageMargin,
+    PageScaffold.headerVerticalPadding,
+    AppSpacing.pageMargin,
+    AppSpacing.xl,
+  );
 
   LoginViewModel get _vm => ref.read(loginViewModelProvider.notifier);
 
@@ -66,8 +76,7 @@ class _LoginPageState extends ConsumerState<LoginPage> {
         onCambiarUsuario: _cambiarUsuario,
       ),
       LoginState(desdePendiente: true) => EquipoPendienteView(
-        cargando: estado.ocupado,
-        error: estado.mensaje,
+        estado: estado,
         onReintentar: _submit,
         onCambiarUsuario: _cambiarUsuario,
       ),
@@ -78,38 +87,43 @@ class _LoginPageState extends ConsumerState<LoginPage> {
       body: SafeArea(
         child: LayoutBuilder(
           builder: (context, constraints) => SingleChildScrollView(
-            padding: const EdgeInsets.symmetric(
-              horizontal: AppSpacing.pageMargin,
-              vertical: AppSpacing.xl,
-            ),
+            padding: _margen,
             child: ConstrainedBox(
               constraints: BoxConstraints(
-                minHeight: constraints.maxHeight - AppSpacing.xl * 2,
+                minHeight: constraints.maxHeight - _margen.vertical,
               ),
               child: IntrinsicHeight(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    // Barra superior mínima con selector de tema
-                    Row(
-                      children: [
-                        const Spacer(),
-                        CaptionText(
-                          context.isDark ? 'Oscuro' : 'Claro',
-                          color: variant,
-                        ),
-                        const SizedBox(width: AppSpacing.sm),
-                        const ThemeToggle(),
-                      ],
+                    // Barra superior mínima, a la altura de la de Inicio: así
+                    // el logo no se mueve al entrar.
+                    SizedBox(
+                      height: PageScaffold.headerHeightOf(context),
+                      child: Row(
+                        children: [
+                          if (avisoEquipo != null)
+                            LogoAcceso(key: _logo, enEncabezado: true),
+                          const Spacer(),
+                          CaptionText(
+                            context.isDark ? 'Oscuro' : 'Claro',
+                            color: variant,
+                          ),
+                          const SizedBox(width: AppSpacing.sm),
+                          const ThemeToggle(),
+                        ],
+                      ),
                     ),
                     const Spacer(),
                     const SizedBox(height: AppSpacing.section),
-                    // Logo y bienvenida
-                    const Center(child: AppLogo(width: 240)),
-                    const SizedBox(height: AppSpacing.md),
                     if (avisoEquipo != null)
-                      avisoEquipo
+                      _Entrada(child: avisoEquipo)
                     else ...[
+                      // Logo y bienvenida
+                      Center(
+                        child: LogoAcceso(key: _logo, enEncabezado: false),
+                      ),
+                      const SizedBox(height: AppSpacing.md),
                       Text(
                         'Bienvenido',
                         textAlign: TextAlign.center,
@@ -179,4 +193,40 @@ class _LoginPageState extends ConsumerState<LoginPage> {
       ),
     );
   }
+}
+
+/// Aparición del aviso que sustituye al formulario: cuando el logo deja libre
+/// el centro, sube un poco mientras se hace visible. Con movimiento reducido
+/// aparece sin más.
+class _Entrada extends StatelessWidget {
+  const _Entrada({required this.child});
+
+  final Widget child;
+
+  static final _duracion = LogoAcceso.despeje + AppMotion.stageEnter;
+
+  @override
+  Widget build(BuildContext context) => TweenAnimationBuilder<double>(
+    tween: Tween(
+      begin: MediaQuery.disableAnimationsOf(context) ? 1 : 0,
+      end: 1,
+    ),
+    duration: _duracion,
+    curve: Interval(
+      LogoAcceso.despeje.inMilliseconds / _duracion.inMilliseconds,
+      1,
+      curve: AppMotion.enterCurve,
+    ),
+    child: child,
+    builder: (_, t, child) => IgnorePointer(
+      ignoring: t == 0,
+      child: Opacity(
+        opacity: t,
+        child: Transform.translate(
+          offset: Offset(0, 10 * (1 - t)),
+          child: Transform.scale(scale: 0.98 + 0.02 * t, child: child),
+        ),
+      ),
+    ),
+  );
 }

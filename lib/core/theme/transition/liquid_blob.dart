@@ -45,6 +45,15 @@ class LiquidBlob {
   Path pathAt(double progress, Offset center, Size size) {
     final p = progress.clamp(0.0, 1.0);
     final r = math.max(2.0, maxRadius(center, size) * _easeInOutCubic(p));
+    return _contour(p, center, r);
+  }
+
+  /// Contorno de una gota de radio [radius] centrada en el origen, ondulando
+  /// según [progress]: para mover un líquido en vez de cubrir un área.
+  Path dropAt(double progress, double radius) =>
+      _contour(progress, Offset.zero, radius);
+
+  Path _contour(double p, Offset center, double r) {
     final t = p * math.pi * 2.2;
 
     final pts = List<Offset>.generate(points, (i) {

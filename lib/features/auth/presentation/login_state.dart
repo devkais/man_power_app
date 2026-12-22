@@ -39,7 +39,16 @@ final class Autenticando extends LoginState {
 
 /// 403 `EQUIPO_PENDIENTE`: solo se reintenta a mano.
 final class EquipoPendiente extends LoginState {
-  const EquipoPendiente() : super(desdePendiente: true);
+  const EquipoPendiente({this.reintentado = false})
+    : super(desdePendiente: true);
+
+  /// La persona reintentó y RRHH aún no lo aprueba: sin decirlo, parecería que
+  /// el botón no hizo nada.
+  final bool reintentado;
+
+  @override
+  String? get mensaje =>
+      reintentado ? 'Tu celular sigue pendiente de aprobación.' : null;
 }
 
 /// 403 `EQUIPO_BLOQUEADO`.

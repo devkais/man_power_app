@@ -6,6 +6,10 @@ import '../extensions/context_extensions.dart';
 class AppLogo extends StatelessWidget {
   const AppLogo({super.key, this.width, this.height});
 
+  /// Tamaño del encabezado de las pestañas (y del acceso, que lo pone en el
+  /// mismo lugar).
+  const AppLogo.header({super.key}) : width = 56, height = 32;
+
   static const _light = 'assets/images/kais_logo_light.png';
   static const _dark = 'assets/images/kais_logo_dark.png';
 

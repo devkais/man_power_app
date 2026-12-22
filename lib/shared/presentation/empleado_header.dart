@@ -39,7 +39,7 @@ class EmpleadoHeader extends ConsumerWidget {
 
     return Row(
       children: [
-        const AppLogo(width: 56, height: 32),
+        const AppLogo.header(),
         const SizedBox(width: AppSpacing.md),
         Expanded(
           child: Column(

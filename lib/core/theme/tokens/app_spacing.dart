@@ -47,6 +47,9 @@ abstract final class AppMotion {
   static const Duration surfaceEnter = Duration(milliseconds: 240);
   static const Duration surfaceExit = Duration(milliseconds: 150);
 
+  /// Entrada del contenido que sustituye a otro dentro de la misma pantalla.
+  static const Duration stageEnter = Duration(milliseconds: 420);
+
   static const Curve stateCurve = Curves.easeOut;
   static const Curve enterCurve = Cubic(0.2, 0, 0, 1);
   static const Curve exitCurve = Cubic(0.3, 0, 1, 1);

@@ -15,6 +15,7 @@ class PrimaryButton extends StatelessWidget {
     this.icon,
     this.size = ButtonSize.regular,
     this.loading = false,
+    this.spinIcon = false,
   });
 
   final String label;
@@ -22,6 +23,10 @@ class PrimaryButton extends StatelessWidget {
   final IconData? icon;
   final ButtonSize size;
   final bool loading;
+
+  /// Mientras carga gira [icon] en lugar de mostrar el indicador. Con
+  /// movimiento reducido se queda quieto: el avance debe decirlo [label].
+  final bool spinIcon;
 
   @override
   Widget build(BuildContext context) {
@@ -50,7 +55,9 @@ class PrimaryButton extends StatelessWidget {
             child: Row(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                if (loading)
+                if (loading && spinIcon && icon != null)
+                  _SpinningIcon(icon!, color: colors.onPrimary)
+                else if (loading)
                   SizedBox.square(
                     dimension: 20,
                     child: CircularProgressIndicator.adaptive(
@@ -79,6 +86,47 @@ class PrimaryButton extends StatelessWidget {
       ),
     );
   }
+}
+
+class _SpinningIcon extends StatefulWidget {
+  const _SpinningIcon(this.icon, {required this.color});
+
+  final IconData icon;
+  final Color color;
+
+  @override
+  State<_SpinningIcon> createState() => _SpinningIconState();
+}
+
+class _SpinningIconState extends State<_SpinningIcon>
+    with SingleTickerProviderStateMixin {
+  late final _turns = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 750),
+  );
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (MediaQuery.disableAnimationsOf(context)) {
+      _turns.value = 0;
+    } else if (!_turns.isAnimating) {
+      _turns.repeat();
+    }
+  }
+
+  @override
+  void dispose() {
+    _turns.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => RotationTransition(
+    // Hacia la izquierda, como apuntan las flechas del icono.
+    turns: ReverseAnimation(_turns),
+    child: Icon(widget.icon, size: 20, color: widget.color),
+  );
 }
 
 /// Acción de texto con chevron ("Ver todas >").

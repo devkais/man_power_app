@@ -83,7 +83,9 @@ class LoginViewModel extends Notifier<LoginState> {
       return const EquipoBloqueado();
     }
     return switch (e.statusCode) {
-      403 when e.code == 'EQUIPO_PENDIENTE' => const EquipoPendiente(),
+      403 when e.code == 'EQUIPO_PENDIENTE' => EquipoPendiente(
+        reintentado: desdePendiente,
+      ),
       // Un dato del celular rechazado no lo puede corregir la persona.
       400 when e.fieldErrors.keys.any((c) => !_camposVisibles.contains(c)) =>
         ErrorDeEquipo(

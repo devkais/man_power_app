@@ -12,11 +12,15 @@ class FeedbackBanner extends StatelessWidget {
     required this.message,
     required this.type,
     this.textAlign = TextAlign.center,
+    this.icon,
   });
 
   final String? message;
   final FeedbackType type;
   final TextAlign textAlign;
+
+  /// Decorativo: el mensaje lo dice todo.
+  final IconData? icon;
 
   @override
   Widget build(BuildContext context) {
@@ -51,13 +55,24 @@ class FeedbackBanner extends StatelessWidget {
                   color: bg,
                   borderRadius: AppRadius.lgAll,
                 ),
-                child: Text(
-                  message!,
-                  textAlign: textAlign,
-                  style: context.text.bodyMedium?.copyWith(color: fg),
-                ),
+                child: icon == null
+                    ? _text(context, fg)
+                    : Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Icon(icon, size: 18, color: fg),
+                          const SizedBox(width: AppSpacing.sm),
+                          Flexible(child: _text(context, fg)),
+                        ],
+                      ),
               ),
             ),
     );
   }
+
+  Widget _text(BuildContext context, Color color) => Text(
+    message!,
+    textAlign: textAlign,
+    style: context.text.bodyMedium?.copyWith(color: color),
+  );
 }
