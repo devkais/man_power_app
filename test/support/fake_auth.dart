@@ -37,6 +37,10 @@ class FakeAuth {
   /// ensaya un servidor que deja entrar sin ella.
   bool aceptaIosSinAtestacion = false;
 
+  /// `false` imita al servidor de producción (22/12/2026): aún no conoce
+  /// `atestacionIntegridad`, la rechaza como campo desconocido y no la exige.
+  bool conoceAtestacion = true;
+
   /// Deja al usuario sin empleado vinculado (`empleadoId: null`).
   void desvincular(String username) => _sinEmpleado.add(username);
 
@@ -97,14 +101,14 @@ class FakeAuth {
   });
 
   ApiResponse login(Map<String, dynamic> body) {
-    const campos = {
+    final campos = {
       'username',
       'password',
       'installationId',
       'plataforma',
       'appVersion',
       'clavePublica',
-      'atestacionIntegridad',
+      if (conoceAtestacion) 'atestacionIntegridad',
       'nombre',
       'fabricante',
       'modelo',
@@ -156,7 +160,8 @@ class FakeAuth {
       if (body['plataforma'] == 'ios') {
         if (body.containsKey('atestacionIntegridad')) {
           _atestados.add((username, equipo));
-        } else if (!aceptaIosSinAtestacion &&
+        } else if (conoceAtestacion &&
+            !aceptaIosSinAtestacion &&
             !_atestados.contains((username, equipo))) {
           throw const _MockError(
             400,

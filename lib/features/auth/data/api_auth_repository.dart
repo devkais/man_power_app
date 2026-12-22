@@ -5,22 +5,50 @@ import '../domain/registro_equipo.dart';
 import '../domain/usuario.dart';
 
 class ApiAuthRepository implements AuthRepository {
-  const ApiAuthRepository(this._api);
+  ApiAuthRepository(this._api);
 
   final ApiClient _api;
+
+  static const _campoAtestacion = 'atestacionIntegridad';
+
+  /// El servidor rechazó la atestación: no se vuelve a enviar mientras la app
+  /// siga abierta (cada intento cuenta para el límite del login). No se
+  /// guarda, así se envía sola cuando el servidor la admita.
+  bool _omitirAtestacion = false;
 
   @override
   Future<SesionIniciada> signIn({
     required String username,
     required String password,
     required RegistroEquipo equipo,
-  }) => _sesion(
-    () => _api.post(
-      '/auth/login',
-      body: cuerpoLogin(username, password, equipo),
-      auth: false,
-    ),
-  );
+  }) async {
+    Future<SesionIniciada> enviar() => _sesion(
+      () => _api.post(
+        '/auth/login',
+        body: cuerpoLogin(
+          username,
+          password,
+          equipo,
+          conAtestacion: !_omitirAtestacion,
+        ),
+        auth: false,
+      ),
+    );
+    try {
+      return await enviar();
+    } on ApiException catch (e) {
+      // El contrato pide la atestación en iOS, pero hay servidores que aún no
+      // conocen el campo y responden 400. Se prueba una vez de la otra forma.
+      if (equipo.atestacion == null || !_soloFallaAtestacion(e)) rethrow;
+      _omitirAtestacion = !_omitirAtestacion;
+      return enviar();
+    }
+  }
+
+  static bool _soloFallaAtestacion(ApiException e) =>
+      e.statusCode == 400 &&
+      e.fieldErrors.isNotEmpty &&
+      e.fieldErrors.keys.every((c) => c.split('.').first == _campoAtestacion);
 
   @override
   Future<SesionIniciada> renovar(String accessToken) => _sesion(
@@ -32,8 +60,9 @@ class ApiAuthRepository implements AuthRepository {
   static Map<String, Object> cuerpoLogin(
     String username,
     String password,
-    RegistroEquipo equipo,
-  ) {
+    RegistroEquipo equipo, {
+    bool conAtestacion = true,
+  }) {
     final atestacion = equipo.atestacion;
     return {
       'username': username.trim(),
@@ -49,8 +78,10 @@ class ApiAuthRepository implements AuthRepository {
         'sistemaVersion': equipo.sistemaVersion,
       }.entries)
         if (value != null && value.isNotEmpty) key: value,
-      if (equipo.plataforma == PlataformaMovil.ios && atestacion != null)
-        'atestacionIntegridad': {
+      if (conAtestacion &&
+          equipo.plataforma == PlataformaMovil.ios &&
+          atestacion != null)
+        _campoAtestacion: {
           'keyId': atestacion.keyId,
           'attestation': atestacion.attestation,
         },

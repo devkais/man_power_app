@@ -417,6 +417,46 @@ void main() {
         expect(c.read(authViewModelProvider).value, isNotNull);
       },
     );
+
+    test('iOS con un servidor que aún no conoce la atestación', () async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+      addTearDown(() => debugDefaultTargetPlatformOverride = null);
+      final celular = Celular();
+      celular.backend.auth.conoceAtestacion = false;
+      List<bool> conAtestacion() => [
+        for (final r in celular.red.de('/auth/login'))
+          (r.body! as Map).containsKey('atestacionIntegridad'),
+      ];
+
+      final c = await _abrir(celular);
+      expect(await _entrar(c), isA<EquipoPendiente>());
+      expect(conAtestacion(), [true, false]);
+      // Lo demás no cambia entre un envío y otro.
+      final [primero, segundo] = [
+        for (final r in celular.red.de('/auth/login')) {...r.body! as Map},
+      ];
+      expect(primero..remove('atestacionIntegridad'), segundo);
+
+      // Ya lo sabe: un solo envío por intento, o se agotaría el límite.
+      expect(await _entrar(c), isA<EquipoPendiente>());
+      expect(conAtestacion(), [true, false, false]);
+
+      // Cuando el servidor la exige, vuelve a enviarla sin reabrir la app.
+      celular.backend.auth
+        ..conoceAtestacion = true
+        ..aprobar('mgarcia', celular.installationId);
+      expect(await _entrar(c), isA<LoginCompletado>());
+      expect(conAtestacion(), [true, false, false, false, true]);
+    });
+
+    test('iOS no repite el login si falla otra cosa', () async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+      addTearDown(() => debugDefaultTargetPlatformOverride = null);
+      final celular = Celular();
+      final c = await _abrir(celular);
+      expect(await _entrar(c, 'desconocido'), isA<CredencialesInvalidas>());
+      expect(celular.red.de('/auth/login'), hasLength(1));
+    });
   });
 
   group('renovación', () {

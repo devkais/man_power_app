@@ -1440,7 +1440,12 @@ El contrato nuevo es una adición al original: lo que no menciona sigue vigente.
   `atestacionIntegridad`. El contrato la marca obligatoria en iOS; si App
   Attest no está disponible la app la omite y decide el servidor: si la admite,
   se entra y las marcas quedan `PENDIENTE`; si responde 400, se explica que no
-  aceptó los datos del celular (falta que ManPower lo confirme). `fid` (push) no se envía. Los datos
+  aceptó los datos del celular. **Producción aún no conoce el campo**
+  (22/12/2026: «property atestacionIntegridad should not exist»): si el 400 es
+  solo por la atestación, `ApiAuthRepository` repite el login una vez sin ella y
+  no la vuelve a enviar mientras la app siga abierta. Al reabrirla prueba de
+  nuevo, así que no hay que publicar otra versión cuando el servidor la admita.
+  `fid` (push) no se envía. Los datos
   salen de [`LocalEquipoRepository`](lib/features/auth/data/local_equipo_repository.dart).
 - **Respuestas del login:**
 
@@ -1928,7 +1933,7 @@ No hay servidor de pruebas: el contrato de ManPower se simula en
 | [`fake_server_clock.dart`](test/support/fake_server_clock.dart) | Reloj **propio** del servidor, independiente de `BusinessClock`: solo avanza cuando la prueba lo pide. Permite probar un teléfono desfasado |
 | [`reloj_negocio.dart`](test/support/reloj_negocio.dart) | `RelojDePrueba`: el reloj del **teléfono** (pared y monotónico por separado) para probar suspensiones, cambios manuales de hora y cambios de día; `instalar()` lo conecta a `BusinessClock` y lo restaura al terminar |
 | [`fake_equipo.dart`](test/support/fake_equipo.dart) | Celular de pruebas ya aprobado, para las pruebas que solo necesitan una sesión |
-| [`fake_auth.dart`](test/support/fake_auth.dart) | Sesiones con tokens distintos, refresh que invalida el token anterior, equipos pendientes, aprobados y bloqueados (un celular aprobado por persona), límite de intentos de login y permisos modificables. En iOS exige `atestacionIntegridad` hasta que ese celular envió una; `aceptaIosSinAtestacion` ensaya un servidor que no la exige |
+| [`fake_auth.dart`](test/support/fake_auth.dart) | Sesiones con tokens distintos, refresh que invalida el token anterior, equipos pendientes, aprobados y bloqueados (un celular aprobado por persona), límite de intentos de login y permisos modificables. En iOS exige `atestacionIntegridad` hasta que ese celular envió una; `aceptaIosSinAtestacion` ensaya un servidor que no la exige y `conoceAtestacion = false` uno que rechaza el campo, como producción |
 | [`fake_marcacion.dart`](test/support/fake_marcacion.dart) | Contexto, desafío de un solo uso con vencimiento, geocercas configurables (distancia real y motivos del contrato), firma en base64 (`firmaValida` permite comprobar qué se firmó; la criptografía no se verifica), `MARCA_MUY_SEGUIDA`, aprobación posterior por RRHH (`resolver`) y `sembrar()` para preparar historiales largos o estados concretos |
 | `vigenciaMarcacionMovil` (en `FakeApiBackend`) | Fecha desde la que las marcas del celular `VALIDA` o `APROBADA` entran en `detalleTramos` con `entradaFuente`/`salidaFuente: 'MOVIL'`; antes solo aparecen en el historial. Las repetidas en 15 minutos cuentan como una. `PENDIENTE` no cuenta hasta `resolver('APROBADA')` y `RECHAZADA` nunca. `dispositivoVinculado: false` simula un empleado sin reloj |
 | `interceptarSiguiente(método, ruta, …)` | Corta una petición **antes** o **después** de guardarla, o retiene su respuesta: escrituras inciertas y respuestas tardías |
@@ -2021,7 +2026,7 @@ Lista única de lo que las pruebas automáticas no pueden confirmar.
 | Número de proyecto de Google Cloud (Play Console + Play Integrity API) → `GOOGLE_CLOUD_PROJECT_NUMBER` | Quien administra Google Play |
 | App ID de Android/iOS que ManPower validará (`com.kais.man_power_app` / `com.kais.manPowerApp`) | ManPower |
 | Team ID de Apple y entitlement `com.apple.developer.devicecheck.appattest-environment` (`development` / `production`) en el perfil y en `Runner.entitlements`; **no se agregó** para no romper la firma de Codemagic | Quien administra la cuenta de Apple |
-| Si el login de iOS admite omitir `atestacionIntegridad` cuando App Attest no está disponible, y con qué código responde si no | ManPower |
+| Que el login de producción admita `atestacionIntegridad` (hoy la rechaza con 400; sin ella la validación pasa). Hasta entonces las marcas de iPhone no pueden verificarse con App Attest | ManPower |
 | Aceptación real de la firma, del token de Play Integrity y de la atestación/aserción de App Attest por ManPower | ManPower (servidor de pruebas) |
 | Apple recomienda una llave de App Attest por cuenta y desafío del servidor; el contrato pide una por instalación (celulares compartidos) | ManPower |
 | Cómo registrar una llave nueva de App Attest en un celular ya validado (llave perdida sin reinstalar) | ManPower |
