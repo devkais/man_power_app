@@ -53,7 +53,7 @@ Future<void> _enviarCredenciales(WidgetTester tester) async {
 Future<void> _entrarAprobado(WidgetTester tester, Celular celular) async {
   await _enviarCredenciales(tester);
   celular.backend.auth.aprobar('mgarcia', celular.installationId);
-  await _tocar(tester, 'Ya me aprobaron, entrar');
+  await _tocar(tester, 'Reintentar acceso');
 }
 
 /// Segundo plano completo y regreso.
@@ -94,14 +94,20 @@ void main() {
       await _abrirApp(tester, celular, brillo: brillo, escala: escala);
       await _enviarCredenciales(tester);
 
-      expect(find.text('Tu celular está pendiente'), findsOneWidget);
+      expect(find.text('Celular pendiente'), findsOneWidget);
       expect(find.byType(TextField), findsNothing);
+      // Texto breve a la vista; el lector de pantalla dice además qué hacer.
+      expect(find.text('Espera la aprobación de RRHH.'), findsOneWidget);
+      expect(
+        find.bySemanticsLabel(RegExp('Cuando te avisen, reintenta el acceso')),
+        findsOneWidget,
+      );
 
       // Sin aprobación sigue ahí: nada se reintenta solo.
       await tester.pump(const Duration(minutes: 10));
       expect(celular.red.de('/auth/login'), hasLength(1));
-      await _tocar(tester, 'Ya me aprobaron, entrar');
-      expect(find.text('Tu celular está pendiente'), findsOneWidget);
+      await _tocar(tester, 'Reintentar acceso');
+      expect(find.text('Celular pendiente'), findsOneWidget);
 
       // Un fallo del reintento se explica en la misma pantalla.
       celular.backend.interceptarSiguiente(
@@ -109,43 +115,43 @@ void main() {
         '/auth/login',
         (_) => throw const NetworkException(),
       );
-      await _tocar(tester, 'Ya me aprobaron, entrar');
+      await _tocar(tester, 'Reintentar acceso');
       expect(find.text(const NetworkException().message), findsOneWidget);
-      expect(find.text('Tu celular está pendiente'), findsOneWidget);
+      expect(find.text('Celular pendiente'), findsOneWidget);
 
       expect(tester.takeException(), isNull);
 
       celular.backend.auth.aprobar('mgarcia', celular.installationId);
-      await _tocar(tester, 'Ya me aprobaron, entrar');
+      await _tocar(tester, 'Reintentar acceso');
       expect(find.text('Hoy'), findsOneWidget);
     });
 
-    testWidgets('bloqueado y cambiar de usuario ($nombre)', (tester) async {
+    testWidgets('bloqueado y cambiar cuenta ($nombre)', (tester) async {
       final celular = Celular();
       await _abrirApp(tester, celular, brillo: brillo, escala: escala);
       await _enviarCredenciales(tester);
       celular.backend.auth.bloquear('mgarcia', celular.installationId);
-      await _tocar(tester, 'Ya me aprobaron, entrar');
+      await _tocar(tester, 'Reintentar acceso');
 
-      expect(find.text('Celular no habilitado'), findsOneWidget);
+      expect(find.text('Celular bloqueado'), findsOneWidget);
       expect(
         find.text('Este celular ya no está habilitado. Contacta a RRHH.'),
         findsOneWidget,
       );
-      await _tocar(tester, 'Cambiar de usuario');
+      await _tocar(tester, 'Cambiar cuenta');
       expect(_textoDe(tester, 0), isEmpty);
       expect(_textoDe(tester, 1), isEmpty);
       expect(tester.takeException(), isNull);
     });
   }
 
-  testWidgets('cambiar de usuario desde pendiente limpia las credenciales', (
+  testWidgets('cambiar cuenta desde pendiente limpia las credenciales', (
     tester,
   ) async {
     final celular = Celular();
     await _abrirApp(tester, celular);
     await _enviarCredenciales(tester);
-    await _tocar(tester, 'Cambiar de usuario');
+    await _tocar(tester, 'Cambiar cuenta');
     expect(_textoDe(tester, 0), isEmpty);
     expect(_textoDe(tester, 1), isEmpty);
   });
@@ -389,9 +395,7 @@ void main() {
     expect(find.text('Juan Pérez'), findsWidgets);
   });
 
-  testWidgets('«Cambiar de usuario» cancela el intento en curso', (
-    tester,
-  ) async {
+  testWidgets('«Cambiar cuenta» cancela el intento en curso', (tester) async {
     final celular = Celular();
     await _abrirApp(tester, celular);
     await _enviarCredenciales(tester);
@@ -403,9 +407,9 @@ void main() {
       await respuesta.future;
       return procesar();
     });
-    await tester.tap(find.text('Ya me aprobaron, entrar'));
+    await tester.tap(find.text('Reintentar acceso'));
     await tester.pump(const Duration(milliseconds: 50));
-    await tester.tap(find.text('Cambiar de usuario'));
+    await tester.tap(find.text('Cambiar cuenta'));
     await tester.pumpAndSettle();
     expect(find.text('Bienvenido'), findsOneWidget);
 

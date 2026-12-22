@@ -12,12 +12,16 @@ class AvisoEquipo extends StatelessWidget {
     required this.titulo,
     required this.texto,
     required this.acciones,
+    this.textoAccesible,
     this.error,
   });
 
   final IconData icono;
   final String titulo;
   final String texto;
+
+  /// Lo que lee el lector de pantalla en lugar de [texto], si necesita más.
+  final String? textoAccesible;
   final String? error;
   final List<Widget> acciones;
 
@@ -41,6 +45,7 @@ class AvisoEquipo extends StatelessWidget {
       const SizedBox(height: AppSpacing.sm),
       Text(
         texto,
+        semanticsLabel: textoAccesible,
         textAlign: TextAlign.center,
         style: context.text.bodyMedium?.copyWith(
           color: context.colors.onSurfaceVariant,

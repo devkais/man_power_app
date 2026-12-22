@@ -8,6 +8,7 @@ import '../../../core/utils/formatters.dart';
 import '../../../core/widgets/widgets.dart';
 import '../../../shared/presentation/async_value_view.dart';
 import '../../../shared/presentation/empleado_header.dart';
+import '../../../shared/presentation/pagina_sin_empleado.dart';
 import '../../auth/public/domain.dart';
 import '../../auth/public/providers.dart';
 import '../domain/vacaciones.dart';
@@ -43,6 +44,9 @@ class _VacacionesPageState extends ConsumerState<VacacionesPage> {
   Widget build(BuildContext context) {
     final estado = ref.watch(vacacionesViewModelProvider);
     final usuario = ref.watch(usuarioActualProvider);
+    if (!usuario.tieneEmpleado) {
+      return const PaginaSinEmpleado(titulo: 'Vacaciones');
+    }
 
     Future<void> refrescar() async {
       ref.invalidate(vacacionesViewModelProvider);
@@ -53,9 +57,10 @@ class _VacacionesPageState extends ConsumerState<VacacionesPage> {
       header: const EmpleadoHeader(),
       body: RefreshIndicator.adaptive(
         onRefresh: refrescar,
-        child: AsyncValueView(
-          value: estado,
-          onRetry: refrescar,
+        child: estado.when(
+          skipLoadingOnReload: true,
+          loading: () => _SinDatos(estado),
+          error: (_, _) => _SinDatos(estado, onRetry: refrescar),
           data: (data) {
             final solicitudes = data.solicitudes;
             final aprobadas = solicitudes
@@ -113,6 +118,28 @@ class _VacacionesPageState extends ConsumerState<VacacionesPage> {
       ),
     );
   }
+}
+
+/// La página mientras carga o si la carga falla: con su título y desplazable,
+/// para que el mensaje no quede bajo el encabezado y se pueda deslizar para
+/// actualizar.
+class _SinDatos extends StatelessWidget {
+  const _SinDatos(this.estado, {this.onRetry});
+
+  final AsyncValue<VacacionesState> estado;
+  final VoidCallback? onRetry;
+
+  @override
+  Widget build(BuildContext context) => PageScrollView(
+    children: [
+      const SectionHeader(title: 'Vacaciones', large: true),
+      AsyncValueView(
+        value: estado,
+        onRetry: onRetry,
+        data: (_) => const SizedBox.shrink(),
+      ),
+    ],
+  );
 }
 
 class _SinCuenta extends StatelessWidget {

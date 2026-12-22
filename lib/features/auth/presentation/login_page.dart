@@ -58,9 +58,7 @@ class _LoginPageState extends ConsumerState<LoginPage> {
     // sesión anterior (bloqueo, vencimiento…).
     final aviso =
         estado.mensaje ?? ref.watch(motivoCierreSesionProvider)?.mensaje;
-    final exito = estado is LoginCompletado
-        ? 'Sesión iniciada correctamente.'
-        : null;
+    final exito = estado is LoginCompletado ? 'Sesión iniciada.' : null;
     // Los avisos sobre el celular ocupan el lugar del formulario.
     final avisoEquipo = switch (estado) {
       EquipoBloqueado(:final mensaje) => EquipoBloqueadoView(
@@ -117,14 +115,6 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                         textAlign: TextAlign.center,
                         style: context.text.displayMedium,
                       ),
-                      const SizedBox(height: AppSpacing.xs),
-                      Text(
-                        'Inicia sesión para consultar tus vacaciones y asistencias.',
-                        textAlign: TextAlign.center,
-                        style: context.text.bodyMedium?.copyWith(
-                          color: variant,
-                        ),
-                      ),
                       const SizedBox(height: AppSpacing.section),
                       // Formulario agrupado
                       AutofillGroup(
@@ -166,7 +156,7 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                       ),
                       const SizedBox(height: AppSpacing.lg + AppSpacing.xs),
                       Text(
-                        '¿Problemas para entrar? Contacta a Recursos Humanos.',
+                        '¿Problemas para entrar? Contacta a RRHH.',
                         textAlign: TextAlign.center,
                         style: context.text.bodyMedium?.copyWith(
                           color: variant,

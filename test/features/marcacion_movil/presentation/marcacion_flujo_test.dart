@@ -10,12 +10,13 @@ import 'package:man_power_app/app/shell/main_shell.dart';
 import 'package:man_power_app/core/config/app_config.dart';
 import 'package:man_power_app/core/config/app_info.dart';
 import 'package:man_power_app/core/network/api_exception.dart';
+import 'package:man_power_app/core/network/api_transport.dart';
 import 'package:man_power_app/core/network/network_providers.dart';
 import 'package:man_power_app/core/notifications/local_notifications.dart';
 import 'package:man_power_app/core/storage/token_storage.dart';
 import 'package:man_power_app/core/utils/business_clock.dart';
 import 'package:man_power_app/core/widgets/widgets.dart';
-import 'package:man_power_app/features/marcacion_movil/presentation/marcacion_page.dart';
+import 'package:man_power_app/features/marcacion_movil/presentation/marcar_asistencia_sheet.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../support/fake_api_backend.dart';
@@ -25,6 +26,7 @@ import '../../../support/reloj_negocio.dart';
 import '../../auth/login_harness.dart' show Registro;
 
 late Registro _red;
+late RelojDePrueba _telefono;
 late FakeDeviceServices _equipo;
 
 int _pedidas(String ruta) => _red.de(ruta).length;
@@ -33,7 +35,7 @@ int _pedidas(String ruta) => _red.de(ruta).length;
 Future<void> _entrar(WidgetTester tester) async {
   final backend = conEquipoAprobado(FakeApiBackend(latency: Duration.zero));
   // La hora del teléfono coincide con la del servidor de pruebas.
-  RelojDePrueba.instalar(telefono: backend.reloj.nowUtc);
+  _telefono = RelojDePrueba.instalar(telefono: backend.reloj.nowUtc);
   addTearDown(BusinessClock.reset);
   _red = Registro(backend);
   _equipo = FakeDeviceServices();
@@ -86,7 +88,11 @@ Future<void> _segundoPlanoYVuelta(WidgetTester tester) async {
   await tester.pumpAndSettle();
 }
 
-final _boton = find.widgetWithText(PrimaryButton, 'Marcar asistencia');
+/// El de la hoja si está abierta (va encima); si no, el de la pestaña.
+Finder get _boton =>
+    find.widgetWithText(PrimaryButton, 'Marcar asistencia').last;
+
+final _hoja = find.byType(MarcarAsistenciaSheet);
 
 GoRouter _router(WidgetTester tester) =>
     ProviderScope.containerOf(tester.element(find.byType(KaisApp)))
@@ -97,20 +103,27 @@ void main() {
     await _entrar(tester);
     await tester.tap(_boton);
     await tester.pumpAndSettle();
-    expect(find.byType(MarcacionPage), findsOneWidget);
-    expect(find.text('Dentro del área'), findsOneWidget);
-    expect(find.text('Hora oficial de Bolivia'), findsOneWidget);
+    expect(find.byType(MarcarAsistenciaSheet), findsOneWidget);
+    expect(find.bySemanticsLabel('Dentro del área'), findsOneWidget);
+    expect(find.textContaining('Hora provisional'), findsNothing);
+    expect(_pedidas('/movil/marcaciones'), 0, reason: 'abrir no marca');
     final contextos = _pedidas('/movil/marcacion/contexto');
+    final reportes = _pedidas('/mis-asistencias');
 
     await tester.tap(_boton);
     await tester.pumpAndSettle();
-    expect(find.text('Marca registrada'), findsOneWidget);
+    expect(find.textContaining('Marca registrada a las'), findsOneWidget);
     expect(_pedidas('/movil/marcaciones'), 1);
     expect(_pedidas('/movil/marcacion/contexto'), greaterThan(contextos));
+    expect(
+      _pedidas('/mis-asistencias'),
+      greaterThan(reportes),
+      reason: 'Inicio se actualiza sin esperar al minuto de vigencia',
+    );
 
-    await tester.tap(find.bySemanticsLabel('Volver'));
+    await tester.tap(find.bySemanticsLabel('Cerrar'));
     await tester.pumpAndSettle();
-    expect(find.byType(MarcacionPage), findsNothing);
+    expect(find.byType(MarcarAsistenciaSheet), findsNothing);
     expect(find.text('Hoy'), findsOneWidget);
     expect(_equipo.escuchas, 0);
   });
@@ -127,13 +140,11 @@ void main() {
 
     await tester.tap(_boton);
     await tester.pumpAndSettle();
-    expect(find.text('Tu marca sí se registró'), findsOneWidget);
+    expect(find.textContaining('Marca registrada a las'), findsOneWidget);
     expect(_pedidas('/movil/marcaciones'), 1);
   });
 
-  testWidgets('por confirmar: «Ver mis registros» abre Asistencias', (
-    tester,
-  ) async {
+  testWidgets('por confirmar: los registros se ven en la hoja', (tester) async {
     await _entrar(tester);
     await tester.tap(_boton);
     await tester.pumpAndSettle();
@@ -151,9 +162,88 @@ void main() {
     expect(find.text('Por confirmar'), findsOneWidget);
     await tester.tap(find.text('Ver mis registros'));
     await tester.pumpAndSettle();
-    expect(find.byType(MarcacionPage), findsNothing);
-    expect(find.text('Registros'), findsOneWidget);
-    expect(_equipo.escuchas, 0);
+    expect(_hoja, findsOneWidget);
+    expect(find.text('Mis registros'), findsOneWidget);
+    expect(find.text('Sin marcas del celular'), findsOneWidget);
+    expect(find.text('Registros'), findsNothing, reason: 'sigue en Inicio');
+  });
+
+  testWidgets('429 al comprobar: respeta la espera y luego se aclara', (
+    tester,
+  ) async {
+    await _entrar(tester);
+    await tester.tap(_boton);
+    await tester.pumpAndSettle();
+    const registros = '/mis-asistencias/marcaciones';
+    // La última marca de hoy es de otro origen: hay que mirar el historial.
+    _red.backend.interceptarSiguiente('POST', '/movil/marcaciones', (_) {
+      _red.backend.interceptarSiguiente(
+        'GET',
+        registros,
+        (_) => const ApiResponse(429, '{"message":"x"}', {'retry-after': '90'}),
+      );
+      throw StateError('respuesta perdida');
+    });
+    await tester.tap(_boton);
+    await tester.pumpAndSettle();
+    expect(find.text('Por confirmar'), findsOneWidget);
+    final pedidas = _pedidas(registros);
+
+    await tester.tap(find.text('Ver mis registros'));
+    await tester.pumpAndSettle();
+    expect(find.text('No pudimos cargar tus registros.'), findsOneWidget);
+    await tester.tap(find.text('Comprobar de nuevo'));
+    await tester.pumpAndSettle();
+    expect(find.text('Comprobar de nuevo'), findsOneWidget);
+    expect(_pedidas(registros), pedidas, reason: 'dura la espera del 429');
+
+    _telefono.avanzar(const Duration(seconds: 90));
+    _red.backend.reloj.avanzar(const Duration(seconds: 90));
+    await tester.tap(find.text('Comprobar de nuevo'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Tu marca no se registró'), findsOneWidget);
+    expect(_pedidas('/movil/marcaciones'), 1);
+  });
+
+  testWidgets('se cierra con la X, atrás, la barrera y arrastrando', (
+    tester,
+  ) async {
+    await _entrar(tester);
+    final cierres = <String, Future<void> Function()>{
+      'X': () => tester.tap(find.bySemanticsLabel('Cerrar')),
+      'atrás': () => tester.binding.handlePopRoute(),
+      'barrera': () => tester.tapAt(const Offset(195, 60)),
+      'arrastre': () => tester.fling(_hoja, const Offset(0, 500), 2000),
+    };
+    for (final MapEntry(key: forma, value: cerrar) in cierres.entries) {
+      await tester.tap(_boton);
+      await tester.pumpAndSettle();
+      expect(_hoja, findsOneWidget, reason: forma);
+      await cerrar();
+      await tester.pumpAndSettle();
+      expect(_hoja, findsNothing, reason: forma);
+      expect(_router(tester).canPop(), isFalse, reason: forma);
+      expect(find.text('Hoy'), findsOneWidget, reason: forma);
+      expect(_equipo.escuchas, 0, reason: forma);
+    }
+  });
+
+  testWidgets('doble pulsación: una sola hoja, igual que las demás', (
+    tester,
+  ) async {
+    await _entrar(tester);
+    final boton = tester.widget<PrimaryButton>(_boton);
+    boton.onPressed!();
+    await tester.pump();
+    boton.onPressed!();
+    await tester.pumpAndSettle();
+    expect(_hoja, findsOneWidget);
+    final ruta =
+        ModalRoute.of(tester.element(_hoja))! as ModalBottomSheetRoute<void>;
+    final tema = Theme.of(tester.element(_hoja)).bottomSheetTheme;
+    expect(ruta.barrierColor, tema.modalBarrierColor);
+    expect(ruta.useSafeArea && ruta.isScrollControlled, isTrue);
+    expect(ruta.isDismissible && ruta.enableDrag, isTrue);
   });
 
   testWidgets('cerrar sesión con Marcar abierta: apaga todo y no pide más', (
@@ -168,7 +258,7 @@ void main() {
     );
     await contenedor.read(sessionTokenProvider.notifier).cerrar();
     await tester.pumpAndSettle();
-    expect(find.byType(MarcacionPage), findsNothing);
+    expect(find.byType(MarcarAsistenciaSheet), findsNothing);
     expect(find.text('Iniciar sesión'), findsOneWidget);
     expect(_equipo.escuchas, 0);
     expect(_pedidas('/movil/marcacion/contexto'), contextos);
@@ -182,7 +272,7 @@ void main() {
       await tester.tap(_boton);
       await tester.pumpAndSettle();
       expect(_equipo.escuchas, 1);
-      await tester.tap(find.bySemanticsLabel('Volver'));
+      await tester.tap(find.bySemanticsLabel('Cerrar'));
       await tester.pumpAndSettle();
       expect(_equipo.escuchas, 0);
       expect(find.text('Registros'), findsOneWidget);
@@ -214,15 +304,15 @@ void main() {
     await _entrar(tester);
     _router(tester).go(AppRoutes.marcar);
     await tester.pumpAndSettle();
-    expect(find.byType(MarcacionPage), findsOneWidget);
+    expect(find.byType(MarcarAsistenciaSheet), findsOneWidget);
     expect(find.byType(MainShell, skipOffstage: false), findsOneWidget);
     final antes = _pedidas('/auth/refresh');
     await _segundoPlanoYVuelta(tester);
     expect(_pedidas('/auth/refresh'), antes + 1);
 
-    await tester.tap(find.bySemanticsLabel('Volver'));
+    await tester.tap(find.bySemanticsLabel('Cerrar'));
     await tester.pumpAndSettle();
-    expect(find.byType(MarcacionPage), findsNothing);
+    expect(find.byType(MarcarAsistenciaSheet), findsNothing);
     expect(find.text('Hoy'), findsOneWidget);
   });
 }

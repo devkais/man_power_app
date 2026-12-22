@@ -7,7 +7,10 @@
 library;
 
 export '../presentation/auth_providers.dart'
-    show manejadorErroresSesionProvider, motivoCierreSesionProvider;
+    show
+        esperarRenovacionProvider,
+        manejadorErroresSesionProvider,
+        motivoCierreSesionProvider;
 export '../presentation/auth_view_model.dart'
     show AuthViewModel, authViewModelProvider, usuarioActualProvider;
 export '../presentation/renovacion_sesion_sync.dart'

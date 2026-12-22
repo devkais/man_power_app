@@ -236,15 +236,15 @@ void main() {
     expect(await comprobar(intento()), isA<ComprobacionFallida>());
   });
 
-  test('registros incompletos: incierto, nunca «sin marca»', () async {
+  test('registros incompletos: ni «sin marca» ni incierta', () async {
     repo.actual = contexto(
       ultima: marca(inicio, fuente: FuenteMarca.biometrico),
     );
     completo = false;
-    expect(await comprobar(intento()), isA<MarcacionIncierta>());
+    expect(await comprobar(intento()), isA<HistorialIncompleto>());
     // Tampoco se atribuye una encontrada: podría haber otra.
     historial = [nueva];
-    expect(await comprobar(intento()), isA<MarcacionIncierta>());
+    expect(await comprobar(intento()), isA<HistorialIncompleto>());
     // Se puede volver a comprobar.
     completo = true;
     expect(await comprobar(intento()), isA<MarcacionRecuperada>());

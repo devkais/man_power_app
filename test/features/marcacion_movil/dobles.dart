@@ -129,6 +129,7 @@ class TelefonoDoble
   Duration monotonico = Duration.zero;
   Duration edadPosicion = Duration.zero;
   ResultadoBiometria biometriaDa = ResultadoBiometria.verificada;
+  Object? falloBiometria;
   int biometrias = 0;
   int posiciones = 0;
   final firmadas = <String>[];
@@ -175,6 +176,7 @@ class TelefonoDoble
   Future<ResultadoBiometria> verificar() async {
     biometrias++;
     alVerificar?.call();
+    if (falloBiometria case final fallo?) throw fallo;
     return biometriaDa;
   }
 

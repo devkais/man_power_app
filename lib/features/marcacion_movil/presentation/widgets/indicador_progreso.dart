@@ -31,3 +31,20 @@ class IndicadorProgreso extends StatelessWidget {
     ),
   );
 }
+
+/// Un [IndicadorProgreso] como fila de una lista, del alto de una fila con
+/// subtítulo para que la hoja no salte al sustituirla.
+class FilaProgreso extends StatelessWidget {
+  const FilaProgreso(this.texto, {super.key});
+
+  final String texto;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: AppSpacing.groupedRow,
+    child: ConstrainedBox(
+      constraints: const BoxConstraints(minHeight: 40),
+      child: Center(child: IndicadorProgreso(texto)),
+    ),
+  );
+}

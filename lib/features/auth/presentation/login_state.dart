@@ -7,7 +7,7 @@ import 'package:flutter/foundation.dart';
 sealed class LoginState {
   const LoginState({this.desdePendiente = false});
 
-  /// El intento salió de la pantalla "Tu celular está pendiente": sus pasos y
+  /// El intento salió de la pantalla "Celular pendiente": sus pasos y
   /// errores se muestran allí, sin volver al formulario.
   final bool desdePendiente;
 

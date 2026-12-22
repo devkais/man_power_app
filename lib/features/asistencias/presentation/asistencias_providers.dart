@@ -8,17 +8,26 @@ import '../domain/asistencia.dart';
 import '../domain/asistencias_repository.dart';
 import '../domain/jornada_en_vivo.dart';
 import '../domain/registros_periodo.dart';
+import 'frescura_providers.dart';
 
 final asistenciasRepositoryProvider = Provider<AsistenciasRepository>(
   (ref) => ApiAsistenciasRepository(ref.watch(apiClientProvider)),
 );
+
+/// Identidad de cada consulta en [FrescuraConsultas].
+Object claveReporte(PeriodoAsistencia p) => ('reporte', p);
+Object claveRegistros(PeriodoAsistencia p) => ('registros', p);
+Object claveMarcaciones(ConsultaMarcaciones q) => ('marcaciones', q);
 
 /// Reporte de cualquier periodo. Vive mientras alguna pantalla lo use y
 /// pertenece al inicio de sesión vigente (ver [sesionIdProvider]).
 final reporteAsistenciasProvider = FutureProvider.autoDispose
     .family<ReporteAsistencias, PeriodoAsistencia>((ref, periodo) {
       ref.watch(sesionIdProvider);
-      return ref.watch(asistenciasRepositoryProvider).obtenerReporte(periodo);
+      final repo = ref.watch(asistenciasRepositoryProvider);
+      return ref
+          .watch(frescuraConsultasProvider)
+          .consultar(claveReporte(periodo), () => repo.obtenerReporte(periodo));
     });
 
 /// Mes elegido en Asistencias (día 1 del mes) o `null` = mes en curso, que
@@ -64,8 +73,13 @@ final periodoMesActualProvider = Provider<PeriodoAsistencia>((ref) {
 /// Periodo de Inicio: últimos 14 días (incluye hoy y las recientes aunque
 /// el mes recién empiece).
 final periodoRecienteProvider = Provider<PeriodoAsistencia>(
-  (ref) => PeriodoAsistencia.ultimosDias(ref.watch(businessDayProvider), 14),
+  (ref) => _periodoReciente(ref.watch(businessDayProvider)),
 );
+
+PeriodoAsistencia periodoDelDia(DateTime dia) => PeriodoAsistencia(dia, dia);
+
+PeriodoAsistencia _periodoReciente(DateTime hoy) =>
+    PeriodoAsistencia.ultimosDias(hoy, 14);
 
 /// Una página del historial. El `limit` forma parte de su identidad: la misma
 /// página con otro límite es otra consulta.
@@ -96,9 +110,17 @@ class ConsultaMarcaciones {
 final marcacionesProvider = FutureProvider.autoDispose
     .family<PaginaMarcaciones, ConsultaMarcaciones>((ref, q) {
       ref.watch(sesionIdProvider);
+      final repo = ref.watch(asistenciasRepositoryProvider);
       return ref
-          .watch(asistenciasRepositoryProvider)
-          .obtenerMarcaciones(q.periodo, page: q.page, limit: q.limit);
+          .watch(frescuraConsultasProvider)
+          .consultar(
+            claveMarcaciones(q),
+            () => repo.obtenerMarcaciones(
+              q.periodo,
+              page: q.page,
+              limit: q.limit,
+            ),
+          );
     });
 
 /// Todos los registros de un periodo corto (un día, una semana), con las
@@ -107,29 +129,41 @@ final marcacionesProvider = FutureProvider.autoDispose
 final registrosPeriodoProvider = FutureProvider.autoDispose
     .family<RegistrosPeriodo, PeriodoAsistencia>((ref, periodo) {
       ref.watch(sesionIdProvider);
-      return ref.watch(asistenciasRepositoryProvider).obtenerRegistros(periodo);
+      final repo = ref.watch(asistenciasRepositoryProvider);
+      return ref
+          .watch(frescuraConsultasProvider)
+          .consultar(
+            claveRegistros(periodo),
+            () => repo.obtenerRegistros(periodo),
+          );
     });
 
 /// Registros de hoy (todas las páginas), para Inicio, el detalle de la
 /// jornada y Perfil.
-final registrosHoyProvider = FutureProvider.autoDispose<RegistrosPeriodo>((
-  ref,
-) {
-  final hoy = ref.watch(businessDayProvider);
-  return ref.watch(
-    registrosPeriodoProvider(PeriodoAsistencia(hoy, hoy)).future,
-  );
-});
+///
+/// Riverpod conserva el valor anterior de un provider mientras recarga o si
+/// falla. Por eso lo «de hoy» se lee de una consulta propia de cada día: una
+/// recarga fallida conserva lo de hoy, y al cambiar el día se empieza de cero.
+final registrosHoyProvider = Provider.autoDispose<AsyncValue<RegistrosPeriodo>>(
+  (ref) {
+    final hoy = ref.watch(businessDayProvider);
+    return ref.watch(registrosPeriodoProvider(periodoDelDia(hoy)));
+  },
+);
 
-/// Jornada de hoy dentro del reporte reciente (`null` si aún no figura).
-final jornadaHoyProvider = FutureProvider.autoDispose<DiaAsistencia?>((
-  ref,
-) async {
-  final reporte = await ref.watch(
-    reporteAsistenciasProvider(ref.watch(periodoRecienteProvider)).future,
-  );
-  return reporte.dia(ref.watch(businessDayProvider));
-});
+/// Jornada de un día dentro de su reporte reciente (`null` si aún no figura).
+final jornadaDelDiaProvider = FutureProvider.autoDispose
+    .family<DiaAsistencia?, DateTime>((ref, dia) async {
+      final reporte = await ref.watch(
+        reporteAsistenciasProvider(_periodoReciente(dia)).future,
+      );
+      return reporte.dia(dia);
+    });
+
+/// Jornada de hoy; nunca la de otro día (ver [registrosHoyProvider]).
+final jornadaHoyProvider = Provider.autoDispose<AsyncValue<DiaAsistencia?>>(
+  (ref) => ref.watch(jornadaDelDiaProvider(ref.watch(businessDayProvider))),
+);
 
 /// La jornada de hoy interpretada una sola vez: tramos oficiales de ManPower
 /// o, si aún no hay, estimación con las marcas candidatas. `null` mientras

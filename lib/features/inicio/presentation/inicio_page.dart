@@ -23,7 +23,9 @@ import '../../vacaciones/public/providers.dart';
 import '../../vacaciones/public/ui.dart';
 import 'jornada_hoy_view_model.dart';
 
-/// Inicio: jornada de hoy, resumen de vacaciones y asistencias recientes.
+/// Inicio: jornada de hoy, resumen de vacaciones y asistencias recientes. Sin
+/// empleado vinculado no hay nada de eso que consultar ni que hacer: el motivo
+/// lo dice la franja del shell.
 class InicioPage extends ConsumerWidget {
   const InicioPage({
     super.key,
@@ -40,24 +42,32 @@ class InicioPage extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final tieneEmpleado = ref.watch(
+      usuarioActualProvider.select((u) => u.tieneEmpleado),
+    );
+    if (!tieneEmpleado) {
+      return const PageScaffold(
+        header: EmpleadoHeader(),
+        body: PageScrollView(children: [_HoySinEmpleado()]),
+      );
+    }
     return PageScaffold(
       header: const EmpleadoHeader(),
       body: RefreshIndicator.adaptive(
         onRefresh: () async {
           ref.read(refrescarDatosProvider)();
-          await ref.read(
-            reporteAsistenciasProvider(ref.read(periodoRecienteProvider))
-                .future,
-          );
+          try {
+            await ref.read(
+              reporteAsistenciasProvider(ref.read(periodoRecienteProvider))
+                  .future,
+            );
+          } on Object {
+            // La pantalla ya muestra el error.
+          }
         },
         child: PageScrollView(
           children: [
-            const _JornadaHoySection(),
-            PrimaryButton(
-              label: 'Marcar asistencia',
-              icon: Icons.fingerprint_rounded,
-              onPressed: () => marcarAsistencia(context),
-            ),
+            _JornadaHoySection(marcarAsistencia: marcarAsistencia),
             const _VacacionesSection(),
             _AsistenciasRecientesSection(verAsistencias: verAsistencias),
           ],
@@ -69,14 +79,14 @@ class InicioPage extends ConsumerWidget {
 
 // ── Jornada de hoy ─────────────────────────────────────────────────────────
 
-class _JornadaHoySection extends ConsumerWidget {
-  const _JornadaHoySection();
+class _TarjetaHoy extends StatelessWidget {
+  const _TarjetaHoy({required this.children});
+
+  final List<Widget> children;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final jornada = ref.watch(jornadaHoyViewModelProvider);
+  Widget build(BuildContext context) {
     final colors = context.colors;
-
     return Container(
       padding: const EdgeInsets.all(AppSpacing.lg),
       decoration: BoxDecoration(
@@ -84,109 +94,176 @@ class _JornadaHoySection extends ConsumerWidget {
         borderRadius: BorderRadius.circular(AppRadius.xl),
         border: Border.all(color: colors.outlineVariant.withValues(alpha: 0.5)),
       ),
-      child: AsyncValueView(
-        value: jornada,
-        onRetry: ref.read(refrescarAsistenciasProvider),
-        data: (j) {
-          final dia = j.dia;
-          final huecos = j.huecos;
-          final requeridos = j.requeridos;
-          final esperadas = j.esperadas;
-
-          final vivo = j.vivo;
-          final Widget pildoras;
-          if (j.errorMarcaciones) {
-            pildoras = Text(
-              'No se pudieron cargar las marcaciones de hoy.',
-              style: context.mono(colors.error),
-            );
-          } else if (vivo?.origen == OrigenJornada.insuficiente) {
-            pildoras = Text(
-              'No se pudieron reunir todas las marcaciones de hoy. '
-              'Desliza hacia abajo para actualizar.',
-              style: context.mono(colors.error),
-            );
-          } else if (vivo == null) {
-            pildoras = Text(
-              'Cargando las marcaciones de hoy…',
-              style: context.mono(colors.onSurfaceVariant),
-            );
-          } else if (huecos.isEmpty) {
-            pildoras = Text(
-              'Aún no hay marcaciones registradas hoy.',
-              style: context.mono(colors.onSurfaceVariant),
-            );
-          } else {
-            pildoras = const SizedBox.shrink();
-          }
-
-          return TapScale(
-            onTap: dia == null
-                ? null
-                : () => showDetalleJornadaSheet(context, dia),
-            // Contador, porcentaje, línea de tiempo y colores dependen de la
-            // hora: se recalculan al cambiar cada minuto.
-            child: _CadaMinuto(
-              builder: (ahora) {
-                final tonos = tonosDeMarcas(
-                  huecos,
-                  esperadas: esperadas,
-                  ahora: ahora,
-                  minutosRequeridos: requeridos,
-                );
-                return Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    // Con texto ampliado no caben juntos: el chip baja.
-                    Wrap(
-                      alignment: WrapAlignment.spaceBetween,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      spacing: AppSpacing.sm,
-                      runSpacing: AppSpacing.xs,
-                      children: [
-                        Text('Hoy', style: context.text.headlineLarge),
-                        _ChipEstado(
-                          estado: j.estado,
-                          fecha: Fmt.shortDay(j.hoy),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: AppSpacing.lg),
-                    _Progreso(
-                      jornada: vivo,
-                      ahora: ahora,
-                      requeridos: requeridos,
-                    ),
-                    if (j.referencia.isNotEmpty) ...[
-                      const SizedBox(height: AppSpacing.md),
-                      _LineaJornada(
-                        tramos: j.referencia,
-                        ahora: j.hayMarcas ? ahora : null,
-                      ),
-                    ],
-                    const SizedBox(height: AppSpacing.md),
-                    if (huecos.isEmpty)
-                      pildoras
-                    else if (vivo?.origen == OrigenJornada.oficial)
-                      MarcasEnPildoras.deTramos(j.tramos, tonos: tonos)
-                    else
-                      MarcasEnPildoras.deMarcas(
-                        [for (final m in j.marcas) m.fecha],
-                        huecos.length,
-                        tonos: tonos,
-                        fuentes: [for (final m in j.marcas) m.fuente],
-                      ),
-                    if (vivo != null) ...[
-                      const SizedBox(height: AppSpacing.sm),
-                      NotaOrigenJornada(jornada: vivo),
-                    ],
-                  ],
-                );
-              },
-            ),
-          );
-        },
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: children,
       ),
+    );
+  }
+}
+
+class _TituloHoy extends ConsumerWidget {
+  const _TituloHoy({this.estado});
+
+  final EstadoJornadaHoy? estado;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) => Wrap(
+    // Con texto ampliado no caben juntos: el chip baja.
+    alignment: WrapAlignment.spaceBetween,
+    crossAxisAlignment: WrapCrossAlignment.center,
+    spacing: AppSpacing.sm,
+    runSpacing: AppSpacing.xs,
+    children: [
+      Text('Hoy', style: context.text.headlineLarge),
+      _ChipEstado(
+        estado: estado,
+        fecha: Fmt.shortDay(ref.watch(businessDayProvider)),
+      ),
+    ],
+  );
+}
+
+class _HoySinEmpleado extends StatelessWidget {
+  const _HoySinEmpleado();
+
+  @override
+  Widget build(BuildContext context) => const _TarjetaHoy(
+    children: [
+      _TituloHoy(),
+      SizedBox(height: AppSpacing.md),
+      CaptionText('Sin registros'),
+    ],
+  );
+}
+
+class _JornadaHoySection extends ConsumerWidget {
+  const _JornadaHoySection({required this.marcarAsistencia});
+
+  final void Function(BuildContext context) marcarAsistencia;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final jornada = ref.watch(jornadaHoyViewModelProvider);
+    final j = jornada.value;
+    final dia = j?.dia;
+    final aviso = _aviso(jornada);
+
+    return _TarjetaHoy(
+      children: [
+        TapScale(
+          onTap: dia == null
+              ? null
+              : () => showDetalleJornadaSheet(context, dia),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              _TituloHoy(estado: j?.estado),
+              const SizedBox(height: AppSpacing.lg),
+              if (j != null)
+                // Contador, porcentaje, línea de tiempo y colores dependen
+                // de la hora: se recalculan al cambiar cada minuto.
+                _CadaMinuto(
+                  builder: (ahora) => _Jornada(j: j, ahora: ahora),
+                )
+              else if (jornada.hasError)
+                Text(
+                  '—',
+                  semanticsLabel: 'Tiempo trabajado hoy sin información',
+                  style: context.text.displayMedium,
+                )
+              else
+                const Center(child: CircularProgressIndicator.adaptive()),
+            ],
+          ),
+        ),
+        if (aviso != null) ...[
+          const SizedBox(height: AppSpacing.sm),
+          AvisoReintentar(
+            texto: aviso,
+            onRetry: ref.read(refrescarAsistenciasProvider),
+          ),
+        ],
+        const SizedBox(height: AppSpacing.lg),
+        PrimaryButton(
+          label: 'Marcar asistencia',
+          icon: Icons.smartphone_rounded,
+          size: ButtonSize.compact,
+          onPressed: () => marcarAsistencia(context),
+        ),
+      ],
+    );
+  }
+
+  /// Qué no se pudo leer de hoy; `null` si no falta nada.
+  static String? _aviso(AsyncValue<JornadaHoyState> jornada) {
+    final j = jornada.value;
+    if (j == null) {
+      return jornada.hasError ? 'No pudimos actualizar tu jornada' : null;
+    }
+    if (j.errorMarcaciones) return 'No pudimos cargar tus marcas';
+    if (j.vivo?.origen == OrigenJornada.insuficiente) {
+      return 'Información incompleta';
+    }
+    return j.sinActualizar ? 'No pudimos actualizar' : null;
+  }
+}
+
+/// Cifra, línea de tiempo y marcas de hoy al minuto [ahora].
+class _Jornada extends StatelessWidget {
+  const _Jornada({required this.j, required this.ahora});
+
+  final JornadaHoyState j;
+  final int ahora;
+
+  @override
+  Widget build(BuildContext context) {
+    final vivo = j.vivo;
+    final huecos = j.huecos;
+    final tonos = tonosDeMarcas(
+      huecos,
+      esperadas: j.esperadas,
+      ahora: ahora,
+      minutosRequeridos: j.requeridos,
+    );
+    final aclarar =
+        vivo != null &&
+        (vivo.marcasEnRevision > 0 ||
+            (vivo.origen == OrigenJornada.oficial && vivo.tieneTramoAbierto));
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _Progreso(jornada: vivo, ahora: ahora, requeridos: j.requeridos),
+        if (j.referencia.isNotEmpty) ...[
+          const SizedBox(height: AppSpacing.md),
+          _LineaJornada(
+            tramos: j.referencia,
+            ahora: j.hayMarcas ? ahora : null,
+          ),
+        ],
+        if (huecos.isNotEmpty) ...[
+          const SizedBox(height: AppSpacing.md),
+          if (vivo?.origen == OrigenJornada.oficial)
+            MarcasEnPildoras.deTramos(j.tramos, tonos: tonos)
+          else
+            MarcasEnPildoras.deMarcas(
+              [for (final m in j.marcas) m.fecha],
+              huecos.length,
+              tonos: tonos,
+              fuentes: [for (final m in j.marcas) m.fuente],
+            ),
+        ] else if (vivo == null) ...[
+          const SizedBox(height: AppSpacing.md),
+          const CaptionText('Cargando…'),
+        ] else if (vivo.origen != OrigenJornada.insuficiente) ...[
+          const SizedBox(height: AppSpacing.md),
+          const CaptionText('Sin marcas hoy'),
+        ],
+        if (aclarar) ...[
+          const SizedBox(height: AppSpacing.sm),
+          NotaOrigenJornada(jornada: vivo, compacta: true),
+        ],
+      ],
     );
   }
 }
@@ -328,7 +405,10 @@ class _Progreso extends StatelessWidget {
           child: Semantics(
             label: minutos == null
                 ? 'Tiempo trabajado hoy sin información suficiente'
-                : '$texto ${estimada ? 'estimadas' : 'trabajadas'} hoy',
+                : estimada
+                ? '$texto estimadas hoy con tus marcas: ManPower aún no '
+                      'calcula la jornada'
+                : '$texto trabajadas hoy',
             excludeSemantics: true,
             child: Text.rich(
               TextSpan(
@@ -339,15 +419,15 @@ class _Progreso extends StatelessWidget {
                       fontFeatures: const [FontFeature.tabularFigures()],
                     ),
                   ),
-                  TextSpan(
-                    text: estimada ? '  estimadas' : '  trabajadas',
-                    style: context.text.bodyMedium?.copyWith(color: variant),
-                  ),
+                  if (minutos != null)
+                    TextSpan(
+                      text: estimada ? '  estimadas' : '  trabajadas',
+                      style: context.text.bodyMedium?.copyWith(color: variant),
+                    ),
                 ],
               ),
-              maxLines: 1,
-              overflow: TextOverflow.fade,
-              softWrap: false,
+              // Con texto ampliado, «trabajadas» baja en lugar de cortarse.
+              maxLines: 2,
             ),
           ),
         ),
@@ -545,7 +625,7 @@ class _VacacionesSection extends ConsumerWidget {
           title: 'Vacaciones',
           trailing: usuario.puede(PermisoVacaciones.crear)
               ? LinkButton(
-                  label: 'Solicitar días',
+                  label: 'Solicitar',
                   onPressed: () => showSolicitarVacacionesSheet(context),
                 )
               : null,
@@ -650,7 +730,10 @@ class _AsistenciasRecientesSection extends ConsumerWidget {
         ),
         const SizedBox(height: AppSpacing.sm),
         AsyncValueView(
-          value: reporte,
+          // Una recarga fallida no borra lo ya leído (lo avisa la tarjeta Hoy).
+          value: reporte.hasError && reporte.hasValue
+              ? AsyncData(reporte.requireValue)
+              : reporte,
           onRetry: ref.read(refrescarAsistenciasProvider),
           data: (r) {
             // Días anteriores a hoy que tengan jornada (no libres).
@@ -664,9 +747,7 @@ class _AsistenciasRecientesSection extends ConsumerWidget {
                 .take(_maximo)
                 .toList();
             if (recientes.isEmpty) {
-              return const CaptionText(
-                'Sin jornadas registradas recientemente.',
-              );
+              return const CaptionText('Sin jornadas recientes');
             }
             return Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,

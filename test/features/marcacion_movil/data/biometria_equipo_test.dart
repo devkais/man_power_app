@@ -2,6 +2,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:local_auth/local_auth.dart';
 import 'package:man_power_app/features/marcacion_movil/data/biometria_equipo.dart';
+import 'package:man_power_app/features/marcacion_movil/domain/resultado_marcacion.dart';
 import 'package:man_power_app/features/marcacion_movil/domain/servicios_marcacion.dart';
 
 class _Auth implements LocalAuthentication {
@@ -59,6 +60,10 @@ void main() {
     LocalAuthExceptionCode.noBiometricsEnrolled:
         ResultadoBiometria.noDisponible,
     LocalAuthExceptionCode.noCredentialsSet: ResultadoBiometria.noDisponible,
+    LocalAuthExceptionCode.deviceError: ResultadoBiometria.noDisponible,
+    LocalAuthExceptionCode.biometricHardwareTemporarilyUnavailable:
+        ResultadoBiometria.temporalmenteIndisponible,
+    LocalAuthExceptionCode.authInProgress: ResultadoBiometria.cancelada,
   };
   for (final MapEntry(key: codigo, value: esperado) in esperados.entries) {
     test('${codigo.name} → ${esperado.name}', () async {
@@ -71,4 +76,17 @@ void main() {
     auth.respuesta = PlatformException(code: 'x');
     expect(await biometria.verificar(), ResultadoBiometria.cancelada);
   });
+
+  for (final fallo in [
+    MissingPluginException(),
+    PlatformException(code: 'channel-error'),
+  ]) {
+    test('sin el plugin (${fallo.runtimeType}): fallo técnico', () async {
+      auth.respuesta = fallo;
+      await expectLater(
+        biometria.verificar(),
+        throwsA(isA<FalloPreparacion>()),
+      );
+    });
+  }
 }

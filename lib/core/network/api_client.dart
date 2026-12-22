@@ -30,7 +30,8 @@ typedef AuthErrorHandler = void Function(
 typedef ServerDateHandler = void Function(ServerDateSample muestra);
 
 /// Cliente JSON de la API: añade cabeceras y token Bearer, decodifica la
-/// respuesta y convierte los errores en [ApiException] / [NetworkException].
+/// respuesta y convierte los errores en [ApiException] / [NetworkException] (o
+/// [UnreadableResponseException] si una respuesta correcta no es JSON).
 ///
 /// Hay dos tipos de petición:
 /// - **Pública** (`auth: false`: login; refresh y logout con `bearer`): no
@@ -104,10 +105,16 @@ class ApiClient {
   }) async {
     final gate = auth ? session : null;
     final origen = gate?.serie;
+    // Lo que llega tarde de otra sesión (respuesta, error o fallo de red) no se
+    // muestra ni afecta a la vigente.
+    void comprobarSesion() {
+      if (gate?.serie != origen) throw const SessionChangedException();
+    }
+
     if (gate != null) {
       final renovacion = gate.renovacionEnCurso;
       if (renovacion != null) await _esperar(renovacion);
-      if (gate.serie != origen) throw const SessionChangedException();
+      comprobarSesion();
     }
 
     final token = auth ? this.token() : bearer;
@@ -131,13 +138,14 @@ class ApiClient {
           headers: headers,
         ),
       );
-    } on SocketException {
-      throw const NetworkException();
-    } on TimeoutException {
-      throw const NetworkException();
-    } on http.ClientException {
-      throw const NetworkException();
-    } on HandshakeException {
+    } on Exception catch (e) {
+      final deTransporte =
+          e is SocketException ||
+          e is TimeoutException ||
+          e is http.ClientException ||
+          e is HandshakeException;
+      if (!deTransporte) rethrow;
+      comprobarSesion();
       throw const NetworkException();
     }
     _entregarFecha(res, enviado, cronometro.elapsed);
@@ -153,7 +161,7 @@ class ApiClient {
         // curso: se espera a que termine antes de culpar a la sesión.
         final renovacion = gate.renovacionEnCurso;
         if (renovacion != null) await _esperar(renovacion);
-        if (gate.serie != origen) throw const SessionChangedException();
+        comprobarSesion();
         final actual = this.token();
         if (!reenviada && actual != null && actual != token) {
           // Un 401 significa que el servidor no ejecutó nada: se repite una
@@ -168,10 +176,7 @@ class ApiClient {
           );
         }
       }
-      // Error tardío de otra sesión: no se muestra ni afecta a la vigente.
-      if (gate != null && gate.serie != origen) {
-        throw const SessionChangedException();
-      }
+      comprobarSesion();
       if (auth &&
           onAuthError != null &&
           token != null &&
@@ -180,13 +185,14 @@ class ApiClient {
       }
       throw error;
     }
-    // Respuesta tardía: la sesión que la pidió ya no es la vigente.
-    if (gate != null && gate.serie != origen) {
-      throw const SessionChangedException();
-    }
+    comprobarSesion();
     // 204 (logout) no lleva cuerpo.
     if (res.statusCode == 204 || res.body.trim().isEmpty) return null;
-    return jsonDecode(res.body);
+    try {
+      return jsonDecode(res.body);
+    } on FormatException {
+      throw const UnreadableResponseException();
+    }
   }
 
   /// Espera la renovación en curso. Sin renovación no cede el turno: la

@@ -59,15 +59,14 @@ class ErrorRegistroEquipo extends AppException {
   factory ErrorRegistroEquipo(FalloEquipo fallo) =>
       ErrorRegistroEquipo._(fallo, switch (fallo) {
         FalloEquipo.temporal =>
-          'El almacenamiento seguro del celular no responde ahora. '
-              'Desbloquea el celular y vuelve a intentarlo.',
+          'No pudimos leer la seguridad del celular. Desbloquéalo y vuelve a '
+              'intentarlo.',
         FalloEquipo.ilegible =>
-          'No pudimos leer la identidad de este celular. Reinícialo e '
-              'inténtalo de nuevo. Si continúa, reinstala la app: RRHH tendrá '
-              'que aprobar el celular otra vez.',
+          'No pudimos identificar este celular. Reinícialo. Si continúa, '
+              'reinstala la app: RRHH tendrá que aprobarlo otra vez.',
         FalloEquipo.noCompatible =>
-          'Este celular no permite crear la llave de seguridad que KAIS '
-              'necesita. Comunícate con Recursos Humanos.',
+          'Este celular no cumple la seguridad que KAIS necesita. Contacta '
+              'a RRHH.',
       });
 
   final FalloEquipo fallo;

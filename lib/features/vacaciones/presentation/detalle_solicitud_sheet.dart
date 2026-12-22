@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../core/errors/app_exception.dart';
 import '../../../core/extensions/context_extensions.dart';
 import '../../../core/theme/tokens/app_spacing.dart';
 import '../../../core/utils/business_day.dart';
@@ -10,7 +9,9 @@ import '../../../core/widgets/widgets.dart';
 import '../../auth/public/domain.dart';
 import '../../auth/public/providers.dart';
 import '../domain/vacaciones.dart';
+import 'anulacion_solicitud_view_model.dart';
 import 'solicitar_vacaciones_sheet.dart';
+import 'solicitud_vacaciones_view_model.dart';
 import 'vacaciones_view_model.dart';
 import 'widgets/motivo_field.dart';
 import 'widgets/solicitud_tile.dart';
@@ -267,8 +268,7 @@ class DetalleSolicitudSheet extends ConsumerWidget {
         if (!acciones.alguna && s.estado.activa && !s.noIniciada(hoy))
           nota(
             Icons.lock_clock_outlined,
-            'Las vacaciones ya empezaron el ${Fmt.date(s.fechaDesde)}: '
-            'ya no se pueden editar ni anular.',
+            'Ya empezaron: no se pueden editar ni anular.',
           ),
         if (acciones.alguna) ...[
           const SizedBox(height: AppSpacing.lg),
@@ -370,7 +370,8 @@ class _BotonTonal extends StatelessWidget {
   }
 }
 
-/// Pide el motivo (obligatorio) y anula la solicitud.
+/// Pide el motivo (obligatorio) y anula la solicitud. El envío y su
+/// comprobación están en [AnulacionSolicitudViewModel].
 class AnularSolicitudSheet extends ConsumerStatefulWidget {
   const AnularSolicitudSheet({super.key, required this.solicitud});
 
@@ -383,9 +384,12 @@ class AnularSolicitudSheet extends ConsumerStatefulWidget {
 
 class _AnularSolicitudSheetState extends ConsumerState<AnularSolicitudSheet> {
   final _motivo = TextEditingController();
-  bool _enviando = false;
-  String? _error;
-  String? _exito;
+
+  /// Error de la validación visual del motivo.
+  String? _errorMotivo;
+
+  AnulacionSolicitudViewModel get _vm =>
+      ref.read(anulacionSolicitudViewModelProvider(widget.solicitud).notifier);
 
   @override
   void dispose() {
@@ -393,44 +397,45 @@ class _AnularSolicitudSheetState extends ConsumerState<AnularSolicitudSheet> {
     super.dispose();
   }
 
-  Future<void> _anular() async {
+  void _anular() {
     final error = MotivoField.validar(_motivo.text, obligatorio: true);
-    if (error != null) {
-      setState(() => _error = error);
-      return;
-    }
-    final noAnulable = ref
-        .read(vacacionesViewModelProvider.notifier)
-        .motivoNoAnulable(widget.solicitud);
-    if (noAnulable != null) {
-      setState(() => _error = noAnulable);
-      return;
-    }
-    setState(() {
-      _enviando = true;
-      _error = null;
-    });
-    try {
-      final r = await ref
-          .read(vacacionesViewModelProvider.notifier)
-          .anularSolicitud(widget.solicitud.id, motivo: _motivo.text);
-      if (!mounted) return;
-      setState(() {
-        _enviando = false;
-        _exito = 'Solicitud ${r.folioVisible} marcada como ${r.estado.codigo}.';
-      });
-      await Future<void>.delayed(const Duration(milliseconds: 900));
-      if (mounted) Navigator.of(context).pop();
-    } on AppException catch (e) {
-      if (mounted) setState(() => _error = e.message);
-    } finally {
-      if (mounted) setState(() => _enviando = false);
+    setState(() => _errorMotivo = error);
+    if (error == null) _vm.anular(_motivo.text);
+  }
+
+  /// Muestra el resultado un momento y cierra la hoja.
+  Future<void> _cerrarTrasConfirmar() async {
+    await Future<void>.delayed(const Duration(milliseconds: 900));
+    // Si ya se está cerrando, no se cierra el detalle que hay debajo.
+    if (mounted && (ModalRoute.of(context)?.isCurrent ?? false)) {
+      Navigator.of(context).pop();
     }
   }
+
+  static String _mensajePorConfirmar(SinConfirmar? motivo) => switch (motivo) {
+    null => 'Comprobando…',
+    SinConfirmar.sinHistorial =>
+      'No sabemos si se anuló. Consulta con Recursos Humanos.',
+    SinConfirmar.noAparece ||
+    SinConfirmar.sinConexion => 'No sabemos si se anuló.',
+    SinConfirmar.sinCambios => 'Todavía no figura como anulada.',
+  };
 
   @override
   Widget build(BuildContext context) {
     final s = widget.solicitud;
+    final provider = anulacionSolicitudViewModelProvider(s);
+    ref.listen(provider, (_, envio) {
+      if (envio is Confirmada) _cerrarTrasConfirmar();
+    });
+    final envio = ref.watch(provider);
+    final error =
+        _errorMotivo ?? (envio is EnvioRechazado ? envio.mensaje : null);
+    final exito = envio is Confirmada
+        ? 'Solicitud ${envio.solicitud.folioVisible} anulada'
+        : null;
+    final porConfirmar = envio is PorConfirmar ? envio : null;
+
     return BottomSheetLayout(
       title: 'Anular solicitud ${s.folioVisible}',
       subtitle: CaptionText(
@@ -444,24 +449,53 @@ class _AnularSolicitudSheetState extends ConsumerState<AnularSolicitudSheet> {
           label: 'Motivo de anulación (obligatorio · 3 a 500 caracteres)',
           hint: 'Ej. Cambio de fechas',
           onChanged: (_) {
-            if (_error != null) setState(() => _error = null);
+            if (_errorMotivo != null) setState(() => _errorMotivo = null);
+            _vm.descartarRechazo();
           },
         ),
         const SizedBox(height: AppSpacing.lg),
         FeedbackBanner(
-          message: _error,
+          message: error,
           type: FeedbackType.error,
           textAlign: TextAlign.start,
         ),
-        FeedbackBanner(message: _exito, type: FeedbackType.success),
-        if (_error != null || _exito != null)
-          const SizedBox(height: AppSpacing.lg),
-        PrimaryButton(
-          label: 'Anular solicitud',
-          icon: Icons.cancel_outlined,
-          loading: _enviando,
-          onPressed: _exito != null ? null : _anular,
+        FeedbackBanner(message: exito, type: FeedbackType.success),
+        FeedbackBanner(
+          message: porConfirmar == null
+              ? null
+              : _mensajePorConfirmar(porConfirmar.motivo),
+          type: FeedbackType.warning,
+          textAlign: TextAlign.start,
         ),
+        if (error != null || exito != null || porConfirmar != null)
+          const SizedBox(height: AppSpacing.lg),
+        if (porConfirmar != null) ...[
+          PrimaryButton(
+            label: 'Comprobar de nuevo',
+            icon: Icons.refresh_rounded,
+            loading: porConfirmar.comprobando,
+            onPressed: _vm.comprobar,
+          ),
+          // Solo se repite sabiendo que no se anuló.
+          if (porConfirmar.motivo == SinConfirmar.sinCambios) ...[
+            const SizedBox(height: AppSpacing.md),
+            Center(
+              child: LinkButton(
+                label: 'Anular de nuevo',
+                trailingIcon: null,
+                onPressed: () {
+                  if (!envio.ocupado) _anular();
+                },
+              ),
+            ),
+          ],
+        ] else
+          PrimaryButton(
+            label: 'Anular solicitud',
+            icon: Icons.cancel_outlined,
+            loading: envio is Enviando,
+            onPressed: exito != null ? null : _anular,
+          ),
       ],
     );
   }

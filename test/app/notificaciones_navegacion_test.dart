@@ -16,7 +16,8 @@ import 'package:man_power_app/core/notifications/local_notifications.dart';
 import 'package:man_power_app/core/storage/token_storage.dart';
 import 'package:man_power_app/core/utils/business_clock.dart';
 import 'package:man_power_app/features/auth/public/ui.dart';
-import 'package:man_power_app/features/marcacion_movil/presentation/marcacion_page.dart';
+import 'package:man_power_app/features/marcacion_movil/presentation/marcacion_providers.dart';
+import 'package:man_power_app/features/marcacion_movil/presentation/marcar_asistencia_sheet.dart';
 import 'package:man_power_app/features/perfil/domain/carga_recordatorio.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -95,7 +96,7 @@ Future<void> _entrar(WidgetTester tester) async {
 }
 
 Future<void> _volver(WidgetTester tester) async {
-  await tester.tap(find.bySemanticsLabel('Volver'));
+  await tester.tap(find.bySemanticsLabel('Cerrar').last);
   await tester.pumpAndSettle();
 }
 
@@ -103,7 +104,7 @@ GoRouter _router(WidgetTester tester) =>
     ProviderScope.containerOf(tester.element(find.byType(KaisApp)))
         .read(appRouterProvider);
 
-final _marcar = find.byType(MarcacionPage);
+final _marcar = find.byType(MarcarAsistenciaSheet);
 
 void main() {
   testWidgets('app abierta: Marcar sobre Inicio, «atrás» vuelve a Inicio y no '
@@ -146,6 +147,35 @@ void main() {
     expect(_marcar.hitTestable(), findsOneWidget);
     await _volver(tester);
     expect(find.text('Viaje familiar'), findsOneWidget);
+  });
+
+  testWidgets('la sesión termina con Marcar sobre un formulario: solo queda '
+      'el login y la otra sesión empieza limpia', (tester) async {
+    final app = _App();
+    await app.guardarSesion();
+    await app.abrir(tester);
+    await tester.pumpAndSettle();
+    await tester.tap(find.bySemanticsLabel('Solicitar vacaciones'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), 'Viaje familiar');
+    app.pulsar();
+    await tester.pumpAndSettle();
+    expect(_marcar.hitTestable(), findsOneWidget);
+
+    app.backend.auth.bloquear('mgarcia', equipoDePruebaId);
+    ProviderScope.containerOf(tester.element(_marcar))
+        .invalidate(contextoMarcacionProvider);
+    await tester.pumpAndSettle();
+    expect(find.text('Bienvenido'), findsOneWidget);
+    expect(_marcar, findsNothing);
+    expect(find.text('Viaje familiar', skipOffstage: false), findsNothing);
+    expect(app.equipo.escuchas, 0);
+
+    app.backend.auth.aprobar('mgarcia', equipoDePruebaId);
+    await _entrar(tester);
+    expect(find.text('Hoy'), findsOneWidget);
+    expect(_marcar, findsNothing);
+    expect(find.text('Viaje familiar', skipOffstage: false), findsNothing);
   });
 
   testWidgets('en segundo plano: al pulsar abre Marcar', (tester) async {

@@ -12,7 +12,11 @@ enum EstadoSolicitud {
   aprobada('APROBADA', 'Aprobada'),
   rechazada('RECHAZADA', 'Rechazada'),
   anulada('ANULADA', 'Anulada'),
-  reprogramada('REPROGRAMADA', 'Reprogramada');
+  reprogramada('REPROGRAMADA', 'Reprogramada'),
+
+  /// La API no lo informó o no es del contrato. No se toma por ninguno de los
+  /// demás: no confirma una escritura ni permite acciones.
+  desconocido('DESCONOCIDO', 'Desconocido');
 
   const EstadoSolicitud(this.codigo, this.etiqueta);
 
@@ -20,7 +24,7 @@ enum EstadoSolicitud {
   final String etiqueta;
 
   static EstadoSolicitud fromCodigo(String c) =>
-      values.firstWhere((e) => e.codigo == c, orElse: () => pendiente);
+      values.firstWhere((e) => e.codigo == c, orElse: () => desconocido);
 
   /// Estados que ocupan fechas (no se pueden solapar).
   bool get activa => this == pendiente || this == aprobada;

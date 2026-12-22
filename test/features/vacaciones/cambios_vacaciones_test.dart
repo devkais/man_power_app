@@ -143,6 +143,23 @@ void main() {
     expect(c.read(cambiosVacacionesProvider).single.notificado, isTrue);
   });
 
+  test('un estado desconocido no se anuncia ni repite el anterior', () async {
+    final prefs = await SharedPreferences.getInstance();
+    final backend = FakeApiBackend(latency: Duration.zero);
+    final notis = _Notificaciones();
+    final c = await _arrancar(prefs, backend, notis);
+    addTearDown(c.dispose);
+
+    for (final estado in ['APROBADA', 'EN_TRAMITE', 'APROBADA']) {
+      backend.resolverSolicitud(25, estado);
+      c.invalidate(vacacionesViewModelProvider);
+      await c.read(vacacionesViewModelProvider.future);
+      await _esperar();
+    }
+    expect(notis.mostradas.single.$1, 'Solicitud #25 aprobada');
+    expect(c.read(cambiosVacacionesProvider), hasLength(1));
+  });
+
   test('un error de carga no cuenta como cero solicitudes', () async {
     final prefs = await SharedPreferences.getInstance();
     final backend = FakeApiBackend(latency: Duration.zero);

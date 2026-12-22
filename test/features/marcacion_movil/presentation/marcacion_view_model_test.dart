@@ -35,9 +35,21 @@ class _Pantalla {
   EnvioMarcacion get envio => contenedor.read(envioMarcacionViewModelProvider);
   int veces(String llamada) => repo.llamadas.where((l) => l == llamada).length;
 
+  /// La hoja está a la vista: como ella, avisa de cada resultado que pinta.
+  bool aLaVista = true;
+
   Future<void> abrir() async {
-    suscripcion = contenedor.listen(marcacionViewModelProvider, (_, _) {});
+    aLaVista = true;
+    void pintar(MarcacionState s) {
+      if (aLaVista) vm.alMostrarEnvio(s.envio);
+    }
+
+    suscripcion = contenedor.listen(
+      marcacionViewModelProvider,
+      (_, s) => Future.microtask(() => pintar(s)),
+    );
     await pumpEventQueue();
+    pintar(estado);
   }
 
   Future<void> cerrar() async {
@@ -213,6 +225,27 @@ void main() {
     },
   );
 
+  test(
+    'un resultado que llega mientras se cierra la hoja se ve al reabrir',
+    () async {
+      final repo = _Lento()..esperaEnvio = Completer<void>();
+      final p = await _crear(repo: repo);
+      final envio = p.vm.marcar();
+      await pumpEventQueue();
+      // Cerrándose: el ViewModel sigue vivo, pero nadie ve lo que publica.
+      p.aLaVista = false;
+      repo.esperaEnvio!.complete();
+      await envio;
+      await pumpEventQueue();
+      await p.cerrar();
+      await p.abrir();
+      expect(p.estado.envio, isA<Registrada>());
+      await p.cerrar();
+      await p.abrir();
+      expect(p.estado.envio, isA<SinEnviar>());
+    },
+  );
+
   test('a medianoche se pide el contexto del día nuevo', () async {
     final reloj = RelojDePrueba.instalar(telefono: inicio);
     final p = await _crear();
@@ -263,6 +296,26 @@ void main() {
     expect((p.envio as EnvioFallido).error, isA<BiometriaNoVerificada>());
     expect(p.veces('registrar'), 0);
     expect(p.estado.puedeMarcar, isTrue);
+  });
+
+  test('biometría ocupada: sin envío ni recarga, y se reintenta', () async {
+    final p = await _crear(
+      repo: RepositorioDoble(
+        actual: contexto(biometria: BiometriaRequerida.local),
+      ),
+    );
+    final antes = p.veces('contexto');
+    p.equipo.biometriaDa = ResultadoBiometria.temporalmenteIndisponible;
+    await p.marcar();
+    expect((p.envio as EnvioFallido).error, isA<BiometriaOcupada>());
+    expect(p.veces('desafio') + p.veces('registrar'), 0);
+    expect(p.veces('contexto'), antes);
+    expect(p.estado.puedeMarcar, isTrue);
+
+    p.equipo.biometriaDa = ResultadoBiometria.verificada;
+    await p.marcar();
+    expect(p.envio, isA<Registrada>());
+    expect(p.veces('registrar'), 1);
   });
 
   for (final estado in [
@@ -319,7 +372,10 @@ void main() {
             repo.falloContexto = const SinRespuestaConcluyente.sinRed();
         final p = await _crear(repo: repo);
         await p.marcar();
-        expect((p.envio as PorConfirmar).aviso, contains('No se pudo'));
+        expect(
+          (p.envio as PorConfirmar).aviso,
+          contains('No pudimos comprobarla'),
+        );
         expect(p.estado.puedeMarcar, isFalse);
         await p.marcar();
         expect(p.veces('registrar'), 1);
@@ -347,7 +403,10 @@ void main() {
         marca(inicio.add(const Duration(seconds: 3))),
       ];
       await p.marcar();
-      expect((p.envio as PorConfirmar).aviso, contains('Todavía no'));
+      expect(
+        (p.envio as PorConfirmar).aviso,
+        contains('No pudimos confirmarla'),
+      );
       expect(p.historial.consultas, 1);
     });
 

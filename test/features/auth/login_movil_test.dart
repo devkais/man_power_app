@@ -11,6 +11,7 @@ import 'package:man_power_app/core/network/api_transport.dart';
 import 'package:man_power_app/core/network/network_providers.dart';
 import 'package:man_power_app/core/platform/device_channel.dart';
 import 'package:man_power_app/core/platform/device_integrity.dart';
+import 'package:man_power_app/core/storage/session_restore_lock.dart';
 import 'package:man_power_app/core/utils/business_clock.dart';
 import 'package:man_power_app/core/utils/business_day.dart';
 import 'package:man_power_app/features/asistencias/presentation/asistencias_providers.dart';
@@ -29,6 +30,19 @@ Future<void> _esperar() async {
   for (var i = 0; i < 30; i++) {
     await Future<void>.delayed(Duration.zero);
   }
+}
+
+/// Señal de restauración que puede fallar al escribirse.
+class _SenalFragil extends MemoryRestoreLock {
+  bool falla = false;
+
+  @override
+  Future<void> activate() async =>
+      falla ? throw StateError('sin espacio') : super.activate();
+
+  @override
+  Future<void> release() async =>
+      falla ? throw StateError('sin espacio') : super.release();
 }
 
 /// Abre "la app" en [celular] y espera la restauración.
@@ -431,6 +445,41 @@ void main() {
       },
     );
 
+    test(
+      'al terminar la espera, usuario y permisos ya son los nuevos',
+      () async {
+        final celular = Celular();
+        final c = await _conSesion(celular);
+        final viejo = c.read(sessionTokenProvider);
+        celular.backend.auth.cambiarPermisos('mgarcia', const []);
+        final renovacion = c
+            .read(authViewModelProvider.notifier)
+            .renovarSesion();
+
+        await c.read(esperarRenovacionProvider)();
+        // Sin ceder el turno: es lo primero que ve quien esperaba.
+        expect(c.read(sessionTokenProvider), isNot(viejo));
+        expect(c.read(usuarioActualProvider).permisos, isEmpty);
+        expect(c.read(authViewModelProvider).value!.permisos, isEmpty);
+        await renovacion;
+      },
+    );
+
+    test('token y permisos cambian juntos, sin esperar al almacén', () async {
+      final celular = Celular();
+      final c = await _conSesion(celular);
+      final viejo = c.read(sessionTokenProvider);
+      celular.backend.auth.cambiarPermisos('mgarcia', const []);
+      final guardado = Completer<void>();
+      celular.token.retencion = guardado.future;
+      final renovacion = c.read(authViewModelProvider.notifier).renovarSesion();
+      await _esperar();
+      expect(c.read(sessionTokenProvider), isNot(viejo));
+      expect(c.read(usuarioActualProvider).permisos, isEmpty);
+      guardado.complete();
+      await renovacion;
+    });
+
     test('sin cambios no notifica a quien observa al usuario', () async {
       final celular = Celular();
       final c = await _conSesion(celular);
@@ -582,6 +631,275 @@ void main() {
       expect(celular.red.de('/auth/logout'), hasLength(1));
       expect(c.read(authViewModelProvider).value, isNull);
       expect(c.read(sessionTokenProvider), isNull);
+    });
+  });
+
+  group('sesión cerrada sin poder borrar el token', () {
+    // El logout del contrato no revoca el token: el servidor lo sigue
+    // aceptando después de un 204.
+    void logoutSinRevocar(Celular celular) =>
+        celular.backend.interceptarSiguiente(
+          'POST',
+          '/auth/logout',
+          (_) => const ApiResponse(204, ''),
+        );
+
+    Future<bool> bloqueada() async =>
+        (await SharedPreferences.getInstance()).getBool(
+          PreferencesRestoreLock.key,
+        ) ??
+        false;
+
+    /// Reabre la app: debe quedar en el login sin usar el token guardado.
+    Future<ProviderContainer> reabrirEnLogin(
+      Celular celular,
+      ProviderContainer anterior,
+    ) async {
+      anterior.dispose();
+      final desde = celular.red.peticiones.length;
+      final c = await _abrir(celular);
+      expect(c.read(authViewModelProvider).value, isNull);
+      expect(c.read(sessionTokenProvider), isNull);
+      expect(celular.red.peticiones.skip(desde), isEmpty);
+      return c;
+    }
+
+    test('tras un logout con 204, reabrir pide el login y completa el '
+        'borrado', () async {
+      final celular = Celular();
+      var c = await _conSesion(celular);
+      celular.token.borradosFallidos = 4; // también falla al reabrir
+      logoutSinRevocar(celular);
+      await c.read(authViewModelProvider.notifier).signOut();
+      expect(await celular.token.read(), isNotNull);
+
+      c = await reabrirEnLogin(celular, c);
+      expect(await celular.token.read(), isNotNull);
+      expect(await bloqueada(), isTrue);
+
+      c = await reabrirEnLogin(celular, c);
+      expect(await celular.token.read(), isNull);
+      expect(await bloqueada(), isFalse);
+    });
+
+    test('tras un logout sin red', () async {
+      final celular = Celular();
+      final c = await _conSesion(celular);
+      celular.token.borradosFallidos = 2;
+      celular.backend.interceptarSiguiente(
+        'POST',
+        '/auth/logout',
+        (_) => throw const NetworkException(),
+      );
+      await c.read(authViewModelProvider.notifier).signOut();
+      await reabrirEnLogin(celular, c);
+    });
+
+    test('tras expirar la sesión', () async {
+      final celular = Celular();
+      final c = await _conSesion(celular);
+      celular.token.borradosFallidos = 2;
+      celular.backend.interceptarSiguiente(
+        'GET',
+        '/auth/me',
+        (_) => _error(401),
+      );
+      await expectLater(
+        c.read(apiClientProvider).get('/auth/me'),
+        throwsA(isA<ApiException>()),
+      );
+      await _esperar();
+      expect(await celular.token.read(), isNotNull);
+      await reabrirEnLogin(celular, c);
+    });
+
+    test('tras un logout durante la renovación', () async {
+      final celular = Celular();
+      final c = await _conSesion(celular);
+      final retenida = Completer<void>();
+      celular.backend.interceptarSiguiente('POST', '/auth/refresh', (
+        procesar,
+      ) async {
+        await retenida.future;
+        return procesar();
+      });
+      final auth = c.read(authViewModelProvider.notifier);
+      final renovacion = auth.renovarSesion();
+      celular.token.borradosFallidos = 2;
+      logoutSinRevocar(celular);
+      await auth.signOut();
+      retenida.complete();
+      await renovacion;
+      expect(c.read(authViewModelProvider).value, isNull);
+      await reabrirEnLogin(celular, c);
+    });
+
+    test('otra cuenta entra después y se restaura al reabrir', () async {
+      final celular = Celular();
+      var c = await _conSesion(celular);
+      final instalacion = celular.installationId;
+      celular.token.borradosFallidos = 4;
+      logoutSinRevocar(celular);
+      await c.read(authViewModelProvider.notifier).signOut();
+      c = await reabrirEnLogin(celular, c);
+
+      celular.backend.auth
+        ..bloquear('mgarcia', instalacion)
+        ..aprobar('jperez', instalacion);
+      expect(await _entrar(c, 'jperez'), isA<LoginCompletado>());
+      expect(await bloqueada(), isFalse);
+      c.dispose();
+      c = await _abrir(celular);
+      expect(c.read(authViewModelProvider).value!.username, 'jperez');
+      expect(celular.installationId, instalacion);
+    });
+
+    test(
+      'una limpieza atrasada no toca el token nuevo ni lo bloquea',
+      () async {
+        final celular = Celular();
+        final c = await _abrir(celular);
+        final sesion = c.read(sessionTokenProvider.notifier);
+        await sesion.iniciar('a');
+        celular.token.borradosFallidos = 2;
+        final limpieza = sesion.cerrar();
+        final nueva = sesion.iniciar('b');
+        await Future.wait([limpieza, nueva]);
+        expect(await celular.token.read(), 'b');
+        expect(await bloqueada(), isFalse);
+      },
+    );
+
+    test('si el token nuevo no se guarda, el bloqueo sigue', () async {
+      final celular = Celular();
+      final c = await _conSesion(celular);
+      celular.token
+        ..borradosFallidos = 2
+        ..fallaEscritura = true;
+      logoutSinRevocar(celular);
+      await c.read(authViewModelProvider.notifier).signOut();
+      expect(await _entrar(c), isA<ErrorDeConexion>());
+      expect(await bloqueada(), isTrue);
+      await reabrirEnLogin(celular, c);
+    });
+
+    test('suspender sin red no bloquea la restauración', () async {
+      final celular = Celular();
+      (await _conSesion(celular)).dispose();
+      celular.backend.interceptarSiguiente(
+        'GET',
+        '/auth/me',
+        (_) => throw const NetworkException(),
+      );
+      await expectLater(_abrir(celular), throwsA(isA<NetworkException>()));
+      expect(await bloqueada(), isFalse);
+      final c = await _abrir(celular);
+      expect(c.read(authViewModelProvider).value, isNotNull);
+    });
+
+    group('si fallan a la vez la señal y el borrado', () {
+      Future<(Celular, ProviderContainer, _SenalFragil)> conSenal() async {
+        final celular = Celular();
+        (await _conSesion(celular)).dispose();
+        final senal = _SenalFragil()..falla = true;
+        final c = ProviderContainer(
+          retry: reintentoLectura,
+          overrides: await celular.overrides(senal: senal),
+        );
+        addTearDown(c.dispose);
+        expect(await c.read(authViewModelProvider.future), isNotNull);
+        c.listen(loginViewModelProvider, (_, _) {});
+        logoutSinRevocar(celular);
+        return (celular, c, senal);
+      }
+
+      test('sale igual, pero el login lo avisa', () async {
+        final (celular, c, senal) = await conSenal();
+        celular.token.borradosFallidos = 4;
+        await c.read(authViewModelProvider.notifier).signOut();
+        expect(c.read(sessionTokenProvider), isNull);
+        expect(c.read(authViewModelProvider).value, isNull);
+        expect(await celular.token.read(), isNotNull);
+        expect(
+          c.read(motivoCierreSesionProvider),
+          MotivoCierreSesion.sesionSinBorrar,
+        );
+
+        // Entrar y salir otra vez lo resuelve.
+        senal.falla = false;
+        expect(await _entrar(c), isA<LoginCompletado>());
+        expect(c.read(motivoCierreSesionProvider), isNull);
+        await c.read(authViewModelProvider.notifier).signOut();
+        expect(await celular.token.read(), isNull);
+        expect(c.read(motivoCierreSesionProvider), isNull);
+      });
+
+      test('si el almacén se recupera, se borra y no avisa', () async {
+        final (celular, c, _) = await conSenal();
+        celular.token.borradosFallidos = 2;
+        await c.read(authViewModelProvider.notifier).signOut();
+        expect(await celular.token.read(), isNull);
+        expect(c.read(motivoCierreSesionProvider), isNull);
+      });
+
+      test('el reintento no toca la sesión que entró después', () async {
+        final (celular, c, _) = await conSenal();
+        celular.token.borradosFallidos = 2;
+        final sesion = c.read(sessionTokenProvider.notifier);
+        expect(await sesion.cerrar(), isFalse);
+        final nueva = sesion.iniciar('b');
+        expect(await sesion.completarCierre(), isTrue);
+        await nueva;
+        expect(await celular.token.read(), 'b');
+      });
+    });
+
+    group('si la señal no se puede escribir', () {
+      ProviderContainer abrir(AlmacenToken token, SessionRestoreLock senal) {
+        final c = ProviderContainer(
+          retry: reintentoLectura,
+          overrides: [
+            tokenStorageProvider.overrideWithValue(token),
+            sessionRestoreLockProvider.overrideWithValue(senal),
+          ],
+        );
+        addTearDown(c.dispose);
+        return c;
+      }
+
+      test('el token se borra igual', () async {
+        final token = AlmacenToken();
+        final senal = _SenalFragil()..falla = true;
+        final sesion = abrir(token, senal).read(sessionTokenProvider.notifier);
+        await sesion.iniciar('a');
+        await sesion.cerrar();
+        expect(await token.read(), isNull);
+      });
+
+      test('si falla retirarla, el login sigue y al reabrir se pide otra '
+          'vez', () async {
+        final token = AlmacenToken();
+        final senal = _SenalFragil();
+        final c = abrir(token, senal);
+        final sesion = c.read(sessionTokenProvider.notifier);
+        await sesion.iniciar('a');
+        token.borradosFallidos = 2;
+        await sesion.cerrar();
+        expect(senal.active, isTrue);
+
+        senal.falla = true;
+        await sesion.iniciar('b');
+        expect(c.read(sessionTokenProvider), 'b');
+        // Una restauración con la sesión en curso no borra su token.
+        expect(await sesion.restaurar(), isNull);
+        expect(await token.read(), 'b');
+
+        senal.falla = false;
+        final otra = abrir(token, senal).read(sessionTokenProvider.notifier);
+        expect(await otra.restaurar(), isNull);
+        expect(await token.read(), isNull);
+        expect(senal.active, isFalse);
+      });
     });
   });
 

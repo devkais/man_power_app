@@ -58,9 +58,10 @@ final class PorConfirmar extends EnvioMarcacion {
   /// Por qué la última comprobación no concluyó; `null` si aún no se comprobó.
   final String? aviso;
 
-  /// Se comprobó con el servidor y sigue sin saberse, el empleado ya abrió sus
-  /// registros y pasó [esperaDescarte]: puede declarar que su marca no aparece
-  /// para volver a marcar. Nunca ocurre solo.
+  /// La última comprobación respondió con el historial completo y sigue sin
+  /// saberse, el empleado ya vio sus registros completos y pasó
+  /// [esperaDescarte]: puede declarar que su marca no aparece para volver a
+  /// marcar. Nunca ocurre solo.
   final bool puedeDescartar;
 
   /// Decisión de la app: cubre una petición que llegue tarde al servidor y el
@@ -131,7 +132,7 @@ final class UbicacionLista extends EstadoUbicacion {
       posicion.precisionMetros > evaluacion.geocerca.precisionMaximaMetros;
 }
 
-/// Lo que dibuja la pantalla Marcar.
+/// Lo que dibuja la hoja Marcar.
 @immutable
 class MarcacionState {
   const MarcacionState({

@@ -1,4 +1,5 @@
 import '../../../core/network/api_client.dart';
+import '../../../core/network/api_exception.dart';
 import '../domain/auth_repository.dart';
 import '../domain/registro_equipo.dart';
 import '../domain/usuario.dart';
@@ -82,6 +83,8 @@ class ApiAuthRepository implements AuthRepository {
     } on TypeError {
       throw const RespuestaInvalidaException();
     } on FormatException {
+      throw const RespuestaInvalidaException();
+    } on UnreadableResponseException {
       throw const RespuestaInvalidaException();
     }
   }

@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/network/network_providers.dart';
 import '../../../core/utils/business_day.dart';
+import '../../asistencias/public/domain.dart' show RegistrosPeriodo;
 import '../../auth/public/providers.dart';
 import '../domain/contexto_marcacion.dart';
 import '../domain/evaluacion_geocerca.dart';
@@ -13,8 +14,8 @@ import 'envio_marcacion_view_model.dart';
 import 'marcacion_providers.dart';
 import 'marcacion_state.dart';
 
-/// La pantalla Marcar: contexto, permiso y posición en vivo. Vive lo que la
-/// pantalla, así que al salir se apagan el GPS y sus temporizadores. El envío
+/// La hoja Marcar: contexto, permiso y posición en vivo. Vive lo que la
+/// hoja, así que al salir se apagan el GPS y sus temporizadores. El envío
 /// sigue en [envioMarcacionViewModelProvider].
 class MarcacionViewModel extends Notifier<MarcacionState> {
   /// Cuánto se espera la primera posición antes de avisar (se sigue buscando).
@@ -40,10 +41,6 @@ class MarcacionViewModel extends Notifier<MarcacionState> {
   bool _integridadPreparada = false;
   bool _sinEmpleado = false;
 
-  /// Ya se descartó lo visto en la visita anterior: lo que se publique ahora
-  /// cuenta como mostrado.
-  bool _entrada = false;
-
   @override
   MarcacionState build() {
     ref.watch(sesionIdProvider);
@@ -53,7 +50,6 @@ class MarcacionViewModel extends Notifier<MarcacionState> {
     _sinEmpleado = tieneEmpleado == false;
     _estado = const UbicacionSinComprobar();
     _integridadPreparada = false;
-    _entrada = false;
     ref.onDispose(_detener);
     // Sin empleado vinculado no hay nada que pedir.
     if (_sinEmpleado) {
@@ -71,7 +67,6 @@ class MarcacionViewModel extends Notifier<MarcacionState> {
     Future.microtask(() {
       if (!ref.mounted) return;
       ref.read(envioMarcacionViewModelProvider.notifier).olvidarSiVisto();
-      _entrada = true;
       _revisar();
     });
     return _componer();
@@ -114,11 +109,7 @@ class MarcacionViewModel extends Notifier<MarcacionState> {
 
   void _publicar() {
     if (!ref.mounted) return;
-    final nuevo = _componer();
-    if (_entrada && _primerPlano && nuevo.envio.esDesenlace) {
-      ref.read(envioMarcacionViewModelProvider.notifier).marcarVisto();
-    }
-    state = nuevo;
+    state = _componer();
   }
 
   /// Enciende o apaga el GPS según lo que diga el contexto.
@@ -263,9 +254,36 @@ class MarcacionViewModel extends Notifier<MarcacionState> {
   Future<void> comprobar() =>
       ref.read(envioMarcacionViewModelProvider.notifier).comprobar();
 
-  /// El empleado va a mirar sus registros: se piden de nuevo al servidor.
-  void alVerRegistros() =>
-      ref.read(envioMarcacionViewModelProvider.notifier).alVerRegistros();
+  /// Tras un aviso o un error. Con todo en orden marca ya; si falta algo o la
+  /// señal es dudosa, vuelve a la preparación, que lo explica antes de marcar.
+  Future<void> volverAMarcar() async {
+    final u = state.ubicacion;
+    if (state.puedeMarcar &&
+        u is UbicacionLista &&
+        u.evaluacion.decision == DecisionGeocerca.permitir) {
+      return marcar();
+    }
+    ref.read(envioMarcacionViewModelProvider.notifier).cerrarAviso();
+  }
+
+  /// La hoja pintó [envio], abierta del todo y sin estar cerrándose. Con la app
+  /// oculta nadie lo vio.
+  void alMostrarEnvio(EnvioMarcacion envio) {
+    if (!_primerPlano) return;
+    ref.read(envioMarcacionViewModelProvider.notifier).marcarVisto(envio);
+  }
+
+  void recargarRegistros() =>
+      ref.read(envioMarcacionViewModelProvider.notifier).recargarRegistros();
+
+  /// Igual que [alMostrarEnvio], con los registros del intento (`null` = se
+  /// mostró un error).
+  void alMostrarRegistros(RegistrosPeriodo? registros) {
+    if (!_primerPlano) return;
+    ref
+        .read(envioMarcacionViewModelProvider.notifier)
+        .alMostrarRegistros(registros);
+  }
 
   /// El empleado confirmó que su marca no aparece en sus registros.
   Future<void> descartarIntento() =>

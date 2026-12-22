@@ -66,82 +66,206 @@ class EstadoMarcaLabel extends StatelessWidget {
   }
 }
 
-/// Dónde se marcó: la sucursal (celular), el reloj o la corrección de RRHH.
+/// Dónde se marcó: la sucursal o, si no llega, la fuente.
 String lugarDeMarca(Marcacion m) => switch (m.fuente) {
-  FuenteMarca.movil => m.sucursal ?? 'Celular',
-  FuenteMarca.biometrico => m.dispositivo ?? 'Reloj biométrico',
-  FuenteMarca.manual => 'Corrección de RRHH',
   FuenteMarca.desconocida => m.fuenteCodigo,
+  FuenteMarca.manual => m.fuente.etiqueta,
+  _ => m.sucursal ?? m.fuente.etiqueta,
 };
 
-/// Una fila del historial: fuente, hora, lugar, estado y motivos. Las marcas
-/// rechazadas y en revisión se muestran igual que las demás, pero no suman.
-class MarcaFila extends StatelessWidget {
-  const MarcaFila({super.key, required this.marca});
+/// Una fila del historial: fuente, hora, lugar y estado. Los motivos y lo que
+/// implica una revisión se despliegan al tocarla. Las rechazadas y en revisión
+/// se muestran igual que las demás, pero no suman.
+class MarcaFila extends StatefulWidget {
+  const MarcaFila({super.key, required this.marca, this.conFecha = false});
 
   final Marcacion marca;
 
+  /// Añade la fecha, si la lista no está ya agrupada por día.
+  final bool conFecha;
+
+  @override
+  State<MarcaFila> createState() => _MarcaFilaState();
+}
+
+class _MarcaFilaState extends State<MarcaFila> {
+  bool _abierta = false;
+
   @override
   Widget build(BuildContext context) {
-    final m = marca;
-    return Padding(
+    final m = widget.marca;
+    final variant = context.colors.onSurfaceVariant;
+    final detalle = [
+      for (final motivo in m.motivos) textoMotivoMarca(motivo),
+      if (m.enRevision) 'No suma tiempo hasta que RRHH la apruebe',
+    ];
+    final lugar = widget.conFecha
+        ? '${lugarDeMarca(m)} · ${Fmt.date(m.fecha)}'
+        : lugarDeMarca(m);
+
+    final fila = Padding(
       padding: AppSpacing.groupedRow,
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          FuenteMarcaIcon(fuente: m.fuente),
-          const SizedBox(width: AppSpacing.md),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(Fmt.clock(m.fecha), style: context.mono()),
-                const SizedBox(height: 2),
-                CaptionText('${lugarDeMarca(m)} · ${Fmt.date(m.fecha)}'),
-                for (final motivo in m.motivos)
-                  CaptionText(textoMotivoMarca(motivo)),
-              ],
-            ),
+          Row(
+            children: [
+              FuenteMarcaIcon(fuente: m.fuente, size: 18),
+              const SizedBox(width: AppSpacing.sm),
+              Text(Fmt.clock(m.fecha), style: context.mono()),
+              const SizedBox(width: AppSpacing.md),
+              // Si no caben juntos (texto ampliado), el estado baja.
+              Expanded(
+                child: Wrap(
+                  alignment: WrapAlignment.spaceBetween,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  spacing: AppSpacing.sm,
+                  children: [
+                    CaptionText(lugar),
+                    EstadoMarcaLabel(marca: m),
+                  ],
+                ),
+              ),
+              const SizedBox(width: AppSpacing.xs),
+              // El hueco se reserva siempre: los estados quedan alineados.
+              SizedBox(
+                width: 18,
+                child: detalle.isEmpty
+                    ? null
+                    : AnimatedRotation(
+                        turns: _abierta ? 0.5 : 0,
+                        duration: AppMotion.stateChange,
+                        child: Icon(
+                          Icons.expand_more_rounded,
+                          size: 18,
+                          color: variant,
+                        ),
+                      ),
+              ),
+            ],
           ),
-          const SizedBox(width: AppSpacing.sm),
-          EstadoMarcaLabel(marca: m),
+          AnimatedSize(
+            duration: AppMotion.stateChange,
+            alignment: Alignment.topCenter,
+            child: _abierta && detalle.isNotEmpty
+                ? Padding(
+                    padding: const EdgeInsets.only(
+                      top: AppSpacing.xs,
+                      left: 18 + AppSpacing.sm,
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [for (final d in detalle) CaptionText(d)],
+                    ),
+                  )
+                : const SizedBox(width: double.infinity),
+          ),
         ],
+      ),
+    );
+    if (detalle.isEmpty) return fila;
+    return Semantics(
+      expanded: _abierta,
+      child: TapScale(
+        onTap: () => setState(() => _abierta = !_abierta),
+        child: fila,
       ),
     );
   }
 }
 
-/// Nota que identifica de dónde sale el tiempo trabajado de hoy cuando no es
-/// el cálculo definitivo de ManPower. No muestra nada si lo es.
+/// "1 en revisión": marcas del celular que esperan a RRHH.
+class EnRevisionLabel extends StatelessWidget {
+  const EnRevisionLabel({super.key, required this.cantidad});
+
+  final int cantidad;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    label: cantidad == 1
+        ? '1 marca en revisión: no suma tiempo'
+        : '$cantidad marcas en revisión: no suman tiempo',
+    excludeSemantics: true,
+    child: StatusLabel(
+      label: '$cantidad en revisión',
+      icon: iconoEstadoMarca(EstadoMarca.pendiente),
+      color: EstadoMarca.pendiente.tono.color(context),
+      iconSize: 16,
+    ),
+  );
+}
+
+/// Aviso corto de que algo no se pudo leer, con su «Reintentar».
+class AvisoReintentar extends StatelessWidget {
+  const AvisoReintentar({
+    super.key,
+    required this.texto,
+    required this.onRetry,
+  });
+
+  final String texto;
+  final VoidCallback onRetry;
+
+  @override
+  Widget build(BuildContext context) => Wrap(
+    alignment: WrapAlignment.spaceBetween,
+    crossAxisAlignment: WrapCrossAlignment.center,
+    spacing: AppSpacing.md,
+    children: [
+      CaptionText(texto),
+      LinkButton(label: 'Reintentar', trailingIcon: null, onPressed: onRetry),
+    ],
+  );
+}
+
+/// De dónde sale el tiempo trabajado de hoy cuando no es el definitivo de
+/// ManPower, y cuántas marcas están en revisión. Los lectores de pantalla
+/// reciben la explicación completa. No muestra nada si no hay que aclarar.
 class NotaOrigenJornada extends StatelessWidget {
-  const NotaOrigenJornada({super.key, required this.jornada});
+  const NotaOrigenJornada({
+    super.key,
+    required this.jornada,
+    this.compacta = false,
+  });
 
   final JornadaEnVivo jornada;
 
+  /// La pantalla ya dice junto a la cifra si es estimada o si falta
+  /// información: aquí no se repite.
+  final bool compacta;
+
   @override
   Widget build(BuildContext context) {
-    final texto = switch (jornada.origen) {
-      OrigenJornada.oficial when jornada.tieneTramoAbierto =>
-        'Incluye el tramo en curso (provisional).',
-      OrigenJornada.oficial => null,
-      OrigenJornada.estimacion when jornada.hayMarcas =>
-        'Estimado con tus marcas: ManPower aún no calcula la jornada.',
-      OrigenJornada.estimacion => null,
-      OrigenJornada.insuficiente =>
-        'No hay información suficiente para calcular el tiempo trabajado.',
+    final (String, String)? origen = switch (jornada.origen) {
+      OrigenJornada.oficial when jornada.tieneTramoAbierto => (
+        'Provisional',
+        'Provisional: incluye el tramo en curso',
+      ),
+      OrigenJornada.estimacion when jornada.hayMarcas && !compacta => (
+        'Estimadas',
+        'Horas estimadas con tus marcas: ManPower aún no calcula la jornada',
+      ),
+      OrigenJornada.insuficiente when !compacta => (
+        'Información incompleta',
+        'Información incompleta: no se puede calcular el tiempo trabajado',
+      ),
+      _ => null,
     };
     final revision = jornada.marcasEnRevision;
-    final lineas = [
-      ?texto,
-      if (revision > 0)
-        revision == 1
-            ? '1 marca en revisión no suma tiempo.'
-            : '$revision marcas en revisión no suman tiempo.',
-    ];
-    if (lineas.isEmpty) return const SizedBox.shrink();
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [for (final l in lineas) CaptionText(l)],
+    if (origen == null && revision == 0) return const SizedBox.shrink();
+    return Wrap(
+      spacing: AppSpacing.md,
+      runSpacing: AppSpacing.xs,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        if (origen != null)
+          Semantics(
+            label: origen.$2,
+            excludeSemantics: true,
+            child: CaptionText(origen.$1),
+          ),
+        if (revision > 0) EnRevisionLabel(cantidad: revision),
+      ],
     );
   }
 }

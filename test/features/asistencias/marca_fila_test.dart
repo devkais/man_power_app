@@ -27,23 +27,40 @@ Marcacion _movil(
 );
 
 void main() {
-  testWidgets(
-    'una marca del celular muestra icono, sucursal, estado y motivo',
-    (tester) async {
-      await tester.pumpWidget(
-        _app(
-          MarcaFila(
-            marca: _movil(EstadoMarca.pendiente, motivos: ['PRECISION_BAJA']),
-          ),
+  testWidgets('una marca del celular: compacta, y al tocarla se ve el motivo', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      _app(
+        MarcaFila(
+          marca: _movil(EstadoMarca.pendiente, motivos: ['PRECISION_BAJA']),
         ),
-      );
-      expect(find.byIcon(Icons.smartphone_rounded), findsOneWidget);
-      expect(find.text('17:05'), findsOneWidget);
-      expect(find.textContaining('Sucursal Centro'), findsOneWidget);
-      expect(find.text('En revisión'), findsOneWidget);
-      expect(find.text('Precisión GPS insuficiente'), findsOneWidget);
-    },
-  );
+      ),
+    );
+    expect(find.byIcon(Icons.smartphone_rounded), findsOneWidget);
+    expect(find.text('17:05'), findsOneWidget);
+    expect(find.textContaining('Sucursal Centro'), findsOneWidget);
+    expect(find.text('En revisión'), findsOneWidget);
+    expect(find.text('Precisión GPS insuficiente'), findsNothing);
+    final semantica = tester.ensureSemantics();
+    expect(
+      tester.getSemantics(find.text('17:05')),
+      isSemantics(
+        isButton: true,
+        hasTapAction: true,
+        hasExpandedState: true,
+        isExpanded: false,
+      ),
+    );
+    await tester.tap(find.byType(MarcaFila));
+    await tester.pumpAndSettle();
+    expect(find.text('Precisión GPS insuficiente'), findsOneWidget);
+    expect(find.textContaining('No suma tiempo'), findsOneWidget);
+    await tester.tap(find.byType(MarcaFila));
+    await tester.pumpAndSettle();
+    expect(find.text('Precisión GPS insuficiente'), findsNothing);
+    semantica.dispose();
+  });
 
   testWidgets('estados: válida, aprobada, rechazada y desconocida', (
     tester,
@@ -70,12 +87,16 @@ void main() {
     expect(find.text('Válida'), findsOneWidget);
     expect(find.text('Aprobada por RRHH'), findsOneWidget);
     expect(find.text('Rechazada'), findsOneWidget);
+    // Solo se despliega la que tiene algo que contar.
+    expect(find.byIcon(Icons.expand_more_rounded), findsOneWidget);
+    await tester.tap(find.text('Rechazada'));
+    await tester.pumpAndSettle();
     expect(find.text('Fuera del radio permitido'), findsOneWidget);
     expect(find.text('CODIGO_NUEVO'), findsOneWidget);
     expect(find.text('EN_AUDITORIA'), findsOneWidget);
   });
 
-  testWidgets('una marca del reloj muestra el reloj y no tiene estado', (
+  testWidgets('una marca externa se distingue sin nombrar el equipo', (
     tester,
   ) async {
     await tester.pumpWidget(
@@ -89,7 +110,8 @@ void main() {
       ),
     );
     expect(find.byIcon(Icons.access_time_rounded), findsOneWidget);
-    expect(find.textContaining('Recepción'), findsOneWidget);
+    expect(find.text('En la empresa'), findsOneWidget);
+    expect(find.textContaining('Recepción'), findsNothing);
     expect(find.text('Válida'), findsNothing);
   });
 
@@ -106,8 +128,14 @@ void main() {
         marcasEnRevision: 2,
       ),
     );
-    expect(find.textContaining('Estimado con tus marcas'), findsOneWidget);
-    expect(find.text('2 marcas en revisión no suman tiempo.'), findsOneWidget);
+    expect(find.text('Estimadas'), findsOneWidget);
+    expect(find.text('2 en revisión'), findsOneWidget);
+    // La explicación completa queda para los lectores de pantalla.
+    expect(
+      find.bySemanticsLabel(RegExp('ManPower aún no calcula la jornada')),
+      findsOneWidget,
+    );
+    expect(find.bySemanticsLabel(RegExp('no suman tiempo')), findsOneWidget);
 
     // Sin marcas que sumar no hay nada estimado.
     await mostrar(
@@ -117,11 +145,11 @@ void main() {
         marcasEnRevision: 1,
       ),
     );
-    expect(find.textContaining('Estimado'), findsNothing);
-    expect(find.text('1 marca en revisión no suma tiempo.'), findsOneWidget);
+    expect(find.textContaining('Estimad'), findsNothing);
+    expect(find.text('1 en revisión'), findsOneWidget);
 
     await mostrar(const JornadaEnVivo(origen: OrigenJornada.insuficiente));
-    expect(find.textContaining('información suficiente'), findsOneWidget);
+    expect(find.text('Información incompleta'), findsOneWidget);
 
     await mostrar(
       const JornadaEnVivo(
@@ -129,7 +157,7 @@ void main() {
         inicioTramoAbierto: 450,
       ),
     );
-    expect(find.textContaining('tramo en curso'), findsOneWidget);
+    expect(find.text('Provisional'), findsOneWidget);
 
     await mostrar(const JornadaEnVivo(origen: OrigenJornada.oficial));
     expect(find.byType(Text), findsNothing);

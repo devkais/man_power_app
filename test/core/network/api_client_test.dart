@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
 import 'package:man_power_app/core/network/api_client.dart';
 import 'package:man_power_app/core/network/api_exception.dart';
 import 'package:man_power_app/core/network/api_transport.dart';
@@ -381,6 +382,47 @@ void main() {
     });
   });
 
+  group('fallos de transporte y sesión', () {
+    for (final fallo in <Exception>[
+      const SocketException('x'),
+      TimeoutException('x'),
+      http.ClientException('x'),
+      const HandshakeException('x'),
+    ]) {
+      final nombre = fallo.runtimeType;
+
+      Future<void> enviar(
+        Matcher esperado, {
+        bool cambiaSesion = false,
+        bool auth = true,
+      }) async {
+        final espera = Completer<ApiResponse>();
+        final sesion = _Sesion();
+        var token = 'a';
+        final api = ApiClient(
+          transport: _Transporte((_) => espera.future),
+          token: () => token,
+          session: sesion,
+        );
+        final r = expectLater(api.post('/x', auth: auth), throwsA(esperado));
+        await Future<void>.delayed(Duration.zero);
+        token = 'a2'; // una renovación conserva la serie
+        if (cambiaSesion) sesion.serie++;
+        espera.completeError(fallo);
+        await r;
+      }
+
+      test('$nombre tardío de otra cuenta se descarta', () async {
+        await enviar(isA<SessionChangedException>(), cambiaSesion: true);
+      });
+
+      test('$nombre de la sesión vigente o público es de red', () async {
+        await enviar(isA<NetworkException>());
+        await enviar(isA<NetworkException>(), cambiaSesion: true, auth: false);
+      });
+    }
+  });
+
   group('referencia temporal (cabecera Date)', () {
     ApiClient cliente(ApiResponse res, List<ServerDateSample> muestras) =>
         ApiClient(
@@ -448,6 +490,23 @@ void main() {
     });
   });
 
+  test('un 2xx que no es JSON es un error controlado y no se repite', () async {
+    var peticiones = 0;
+    final api = ApiClient(
+      transport: _Transporte((_) {
+        peticiones++;
+        return const ApiResponse(200, '<html></html>');
+      }),
+      token: () => null,
+    );
+    await expectLater(
+      api.get('/mis-asistencias'),
+      throwsA(isA<UnreadableResponseException>()),
+    );
+    expect(peticiones, 1);
+    expect(reintentoLectura(0, const UnreadableResponseException()), isNull);
+  });
+
   group('política de reintentos de lectura', () {
     test('coincide con el README §6.3', () {
       const red = NetworkException();
@@ -465,7 +524,7 @@ void main() {
         statusCode: 429,
         retryAfter: Duration(seconds: 30),
       );
-      expect(reintentoLectura(0, limite), const Duration(seconds: 30));
+      expect(reintentoLectura(0, limite), const Duration(seconds: 31));
       expect(reintentoLectura(1, limite), isNull);
       expect(
         reintentoLectura(

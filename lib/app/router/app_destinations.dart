@@ -30,7 +30,7 @@ class AppDestination {
   final WidgetBuilder builder;
 }
 
-void _marcar(BuildContext context) => context.push(AppRoutes.marcar);
+void _marcar(BuildContext context) => GoRouter.of(context).abrirMarcar();
 
 /// Pestañas principales, en orden. El router y la barra inferior se generan
 /// a partir de esta lista, así que agregar un módulo es agregar una entrada.

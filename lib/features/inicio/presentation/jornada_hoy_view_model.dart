@@ -16,6 +16,7 @@ class JornadaHoyState {
     required this.plantilla,
     required this.vivo,
     required this.errorMarcaciones,
+    this.sinActualizar = false,
   });
 
   final DateTime hoy;
@@ -31,6 +32,9 @@ class JornadaHoyState {
 
   /// No se pudieron leer las marcaciones y no hay tramos que mostrar.
   final bool errorMarcaciones;
+
+  /// Son datos de hoy, pero la última recarga falló.
+  final bool sinActualizar;
 
   /// Tramos que calculó la API para hoy.
   List<TramoJornada> get tramos => dia?.tramos ?? const [];
@@ -70,7 +74,10 @@ class JornadaHoyViewModel extends Notifier<AsyncValue<JornadaHoyState>> {
         ref.watch(tramosReferenciaProvider).value ?? const <TramoJornada>[];
     final vivo = ref.watch(jornadaEnVivoProvider);
     final hoy = ref.watch(businessDayProvider);
-    return jornada.whenData(
+    // Una recarga (en curso o fallida) no oculta la jornada de hoy ya leída:
+    // `whenData` descartaría ese valor.
+    final actual = jornada.hasValue ? AsyncData(jornada.value) : jornada;
+    return actual.whenData(
       (dia) => JornadaHoyState(
         hoy: hoy,
         dia: dia,
@@ -80,6 +87,8 @@ class JornadaHoyViewModel extends Notifier<AsyncValue<JornadaHoyState>> {
             registros.hasError &&
             !registros.hasValue &&
             !JornadaEnVivo.tieneTramosOficiales(dia),
+        sinActualizar:
+            jornada.hasError || (registros.hasError && registros.hasValue),
       ),
     );
   }

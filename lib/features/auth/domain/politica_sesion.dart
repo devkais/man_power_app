@@ -1,5 +1,5 @@
-/// Por qué terminó la sesión sin que la persona lo pidiera. La pantalla de
-/// login lo usa para explicar lo ocurrido.
+/// Lo que la pantalla de login explica de la sesión anterior: por qué terminó
+/// sin que la persona lo pidiera, o que no quedó bien cerrada.
 enum MotivoCierreSesion {
   /// El token ya no es válido (401 de una petición autenticada).
   sesionVencida,
@@ -12,16 +12,21 @@ enum MotivoCierreSesion {
   equipoRequerido,
 
   /// La sesión pertenece a otro celular (409 `EQUIPO_NO_COINCIDE`).
-  equipoNoCoincide;
+  equipoNoCoincide,
+
+  /// La persona salió, pero el celular no dejó borrar ni bloquear su sesión:
+  /// podría volver al reabrir la app.
+  sesionSinBorrar;
 
   /// Texto para mostrar a la persona.
   String get mensaje => switch (this) {
-    sesionVencida => 'Tu sesión terminó. Vuelve a iniciar sesión.',
+    sesionVencida => 'Tu sesión terminó. Vuelve a entrar.',
     equipoBloqueado => 'Este celular ya no está habilitado. Contacta a RRHH.',
-    equipoRequerido =>
-      'Esta acción requiere un celular aprobado. Vuelve a iniciar sesión.',
-    equipoNoCoincide =>
-      'Tu sesión corresponde a otro celular. Vuelve a iniciar sesión.',
+    equipoRequerido => 'Necesitas un celular aprobado. Vuelve a entrar.',
+    equipoNoCoincide => 'Tu sesión es de otro celular. Vuelve a entrar.',
+    sesionSinBorrar =>
+      'Tu sesión podría seguir guardada en este celular. Entra y ciérrala '
+          'otra vez.',
   };
 }
 

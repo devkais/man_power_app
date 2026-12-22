@@ -16,6 +16,7 @@ class RegistrosPeriodo {
     required this.marcas,
     required this.total,
     this.inconsistencias = const [],
+    this.esperaPedida,
   });
 
   /// Reúne [paginas] (en el orden pedido) comprobando que:
@@ -29,6 +30,7 @@ class RegistrosPeriodo {
     PeriodoAsistencia periodo,
     List<PaginaMarcaciones> paginas, {
     int? paginasAnunciadas,
+    Duration? esperaPedida,
   }) {
     if (paginas.isEmpty) {
       return RegistrosPeriodo(
@@ -36,6 +38,7 @@ class RegistrosPeriodo {
         marcas: const [],
         total: 0,
         inconsistencias: const ['No se recibió ninguna página.'],
+        esperaPedida: esperaPedida,
       );
     }
     final problemas = <String>[];
@@ -89,6 +92,7 @@ class RegistrosPeriodo {
       marcas: ordenadas,
       total: total,
       inconsistencias: problemas.toSet().toList(),
+      esperaPedida: esperaPedida,
     );
   }
 
@@ -100,6 +104,10 @@ class RegistrosPeriodo {
   /// Cantidad que informó el servidor.
   final int total;
   final List<String> inconsistencias;
+
+  /// Si faltan páginas porque el servidor pidió esperar: cuánto, desde que se
+  /// recibió este resultado, antes de repetir la consulta.
+  final Duration? esperaPedida;
 
   bool get completo => inconsistencias.isEmpty;
 

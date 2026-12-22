@@ -7,6 +7,7 @@ import 'package:man_power_app/app/bootstrap.dart';
 import 'package:man_power_app/core/config/app_config.dart';
 import 'package:man_power_app/core/network/api_client.dart';
 import 'package:man_power_app/core/network/api_exception.dart';
+import 'package:man_power_app/core/network/api_transport.dart';
 import 'package:man_power_app/core/notifications/local_notifications.dart';
 import 'package:man_power_app/core/theme/app_theme.dart';
 import 'package:man_power_app/core/utils/business_clock.dart';
@@ -15,6 +16,7 @@ import 'package:man_power_app/features/auth/public/providers.dart';
 import 'package:man_power_app/features/vacaciones/data/api_vacaciones_repository.dart';
 import 'package:man_power_app/features/vacaciones/domain/vacaciones.dart';
 import 'package:man_power_app/features/vacaciones/domain/vacaciones_repository.dart';
+import 'package:man_power_app/features/vacaciones/presentation/detalle_solicitud_sheet.dart';
 import 'package:man_power_app/features/vacaciones/presentation/solicitar_vacaciones_sheet.dart';
 import 'package:man_power_app/features/vacaciones/presentation/vacaciones_providers.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -124,6 +126,7 @@ Future<void> _abrir(
   List<PermisoVacaciones> permisos = PermisoVacaciones.values,
   ModoSolicitud modo = ModoSolicitud.nueva,
   SolicitudVacaciones? solicitud,
+  Widget? contenido,
 }) async {
   BusinessClock.nowUtc = () => DateTime.utc(2026, 12, 8, 15);
   final usuario = _usuario(permisos);
@@ -150,7 +153,9 @@ Future<void> _abrir(
         theme: AppTheme.light,
         home: Scaffold(
           body: SingleChildScrollView(
-            child: SolicitarVacacionesSheet(modo: modo, solicitud: solicitud),
+            child:
+                contenido ??
+                SolicitarVacacionesSheet(modo: modo, solicitud: solicitud),
           ),
         ),
       ),
@@ -164,6 +169,34 @@ Future<void> _tocar(WidgetTester tester, String texto) async {
   await tester.tap(find.text(texto));
   await tester.pumpAndSettle();
 }
+
+/// Abre el detalle de [s] y, encima, la hoja para anularla.
+Future<void> _abrirAnular(
+  WidgetTester tester,
+  _Repo repo,
+  SolicitudVacaciones s,
+) async {
+  await _abrir(
+    tester,
+    repo,
+    contenido: Builder(
+      builder: (context) => TextButton(
+        onPressed: () => showDetalleSolicitudSheet(context, s.id),
+        child: const Text('Ver'),
+      ),
+    ),
+  );
+  // La pantalla de Vacaciones ya tendría el historial cargado.
+  await _tocar(tester, 'Ver');
+  await _tocar(tester, 'Anular solicitud');
+  expect(find.text('Anular solicitud ${s.folioVisible}'), findsOneWidget);
+}
+
+/// El botón de la hoja (el del detalle, debajo, se llama igual).
+Finder get _botonAnular => find.descendant(
+  of: find.byType(AnularSolicitudSheet),
+  matching: find.text('Anular solicitud'),
+);
 
 void main() {
   testWidgets('editar solo el motivo conserva los días exactos', (
@@ -291,5 +324,220 @@ void main() {
     expect(find.text('Comprobar de nuevo'), findsOneWidget);
     expect(find.text('Enviar de nuevo'), findsOneWidget);
     expect(find.text('Enviar solicitud de vacaciones'), findsNothing);
+  });
+
+  testWidgets('con el historial caído solo se puede comprobar', (tester) async {
+    final repo = _Repo();
+    await _abrir(tester, repo);
+    repo.cortarEnvio(guardar: true);
+    repo.backend.interceptarSiguiente(
+      'GET',
+      '/vacaciones/mis-solicitudes',
+      (_) => const ApiResponse(500, ''),
+    );
+    await _tocar(tester, 'Enviar solicitud de vacaciones');
+    expect(find.text('No sabemos si se registró.'), findsOneWidget);
+    expect(find.text('Enviar de nuevo'), findsNothing);
+    await _tocar(tester, 'Comprobar de nuevo');
+    expect(find.textContaining('Solicitud creada'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 2));
+  });
+
+  testWidgets('sin permiso de ver, reenviar pide confirmación', (tester) async {
+    final repo = _Repo()..cortarEnvio(guardar: false);
+    await _abrir(tester, repo, permisos: const [PermisoVacaciones.crear]);
+    await _tocar(tester, 'Enviar solicitud de vacaciones');
+    repo.enviados = null;
+
+    await _tocar(tester, 'Enviar de nuevo');
+    expect(find.text('¿Enviar de nuevo?'), findsOneWidget);
+    await _tocar(tester, 'Cancelar');
+    expect(repo.enviados, isNull);
+
+    await _tocar(tester, 'Enviar de nuevo');
+    await _tocar(tester, 'Enviar');
+    expect(repo.enviados, isNotNull);
+    expect(repo.lecturas, 0);
+    expect(find.textContaining('Solicitud creada'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 2));
+  });
+
+  testWidgets('si se editó tras el envío, avisa que lo nuevo no se envió', (
+    tester,
+  ) async {
+    final repo = _Repo();
+    await _abrir(tester, repo);
+    repo.cortarEnvio(guardar: true);
+    repo.backend.interceptarSiguiente(
+      'GET',
+      '/vacaciones/mis-solicitudes',
+      (_) => const ApiResponse(500, ''),
+    );
+    await _tocar(tester, 'Enviar solicitud de vacaciones');
+    await tester.enterText(find.byType(TextField), 'Otro motivo');
+    await _tocar(tester, 'Comprobar de nuevo');
+    expect(find.textContaining('no se enviaron'), findsOneWidget);
+    expect(find.textContaining('Solicitud creada'), findsNothing);
+    // No se cierra sola: hay algo que leer.
+    await tester.pump(const Duration(seconds: 2));
+    expect(find.textContaining('no se enviaron'), findsOneWidget);
+  });
+
+  testWidgets('sin conocer el historial previo, el texto no se la atribuye', (
+    tester,
+  ) async {
+    final repo = _Repo()..cortarEnvio(guardar: true);
+    for (var i = 0; i < 3; i++) {
+      repo.backend.interceptarSiguiente(
+        'GET',
+        '/vacaciones/mi-cuenta',
+        (_) => const ApiResponse(500, ''),
+      );
+    }
+    await _abrir(tester, repo);
+    await _tocar(tester, 'Enviar solicitud de vacaciones');
+    expect(find.textContaining('Solicitud encontrada'), findsOneWidget);
+    expect(find.textContaining('Solicitud creada'), findsNothing);
+    await tester.pump(const Duration(seconds: 8));
+  });
+
+  testWidgets('más de 366 fechas: lo explica y no deja enviar', (tester) async {
+    final repo = _Repo();
+    final original = await tester.runAsync(
+      () => repo.sembrar(diasDelRango(DateTime(2027), DateTime(2028, 5, 26))),
+    );
+    // Un día más de los que el servidor acepta.
+    original!.dias.add(
+      DiaSolicitud(
+        fecha: DateTime(2028, 5, 29),
+        jornada: JornadaVacacion.completa,
+      ),
+    );
+    expect(original.dias, hasLength(367));
+    await _abrir(tester, repo, modo: ModoSolicitud.editar, solicitud: original);
+    expect(find.text('Máximo 366 fechas por solicitud.'), findsOneWidget);
+    await _tocar(tester, 'Guardar cambios');
+    expect(repo.enviados, isNull);
+  });
+
+  group('hoja de anular', () {
+    final dias = diasDelRango(DateTime(2027, 1, 11), DateTime(2027, 1, 12));
+
+    void responder(_Repo repo, int id, {required bool guardar}) =>
+        repo.backend.interceptarSiguiente(
+          'POST',
+          '/vacaciones/mis-solicitudes/$id/anular',
+          (procesar) {
+            if (guardar) expect(procesar().isSuccess, isTrue);
+            return const ApiResponse(500, '');
+          },
+        );
+
+    testWidgets('sin confirmar conserva el motivo; al anular vuelve al '
+        'detalle actualizado', (tester) async {
+      final repo = _Repo();
+      final s = (await tester.runAsync(() => repo.sembrar(dias)))!;
+      await _abrirAnular(tester, repo, s);
+
+      // El motivo es obligatorio.
+      await tester.tap(_botonAnular);
+      await tester.pumpAndSettle();
+      expect(find.text('Escribe un motivo.'), findsOneWidget);
+
+      responder(repo, s.id, guardar: false);
+      await tester.enterText(find.byType(TextField), 'Cambio de planes');
+      await tester.tap(_botonAnular);
+      await tester.pumpAndSettle();
+      expect(find.text('Todavía no figura como anulada.'), findsOneWidget);
+      expect(find.text('Comprobar de nuevo'), findsOneWidget);
+      expect(find.text('Cambio de planes'), findsOneWidget);
+
+      await tester.tap(find.text('Anular de nuevo'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.text('Solicitud ${s.folioVisible} anulada'), findsOneWidget);
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pumpAndSettle();
+      expect(find.byType(AnularSolicitudSheet), findsNothing);
+      expect(find.byType(DetalleSolicitudSheet), findsOneWidget);
+      expect(find.text('ANULADA'), findsOneWidget);
+    });
+
+    testWidgets('sin conocer el estado no ofrece volver a anular', (
+      tester,
+    ) async {
+      final repo = _Repo();
+      final s = (await tester.runAsync(() => repo.sembrar(dias)))!;
+      await _abrirAnular(tester, repo, s);
+      responder(repo, s.id, guardar: true);
+      repo.backend.interceptarSiguiente(
+        'GET',
+        '/vacaciones/mis-solicitudes',
+        (_) => const ApiResponse(500, ''),
+      );
+      await tester.enterText(find.byType(TextField), 'Cambio de planes');
+      await tester.tap(_botonAnular);
+      await tester.pumpAndSettle();
+      expect(find.text('No sabemos si se anuló.'), findsOneWidget);
+      expect(find.text('Anular de nuevo'), findsNothing);
+      expect(find.text('Cambio de planes'), findsOneWidget);
+
+      await _tocar(tester, 'Comprobar de nuevo');
+      expect(find.textContaining('anulada'), findsOneWidget);
+      await tester.pump(const Duration(seconds: 2));
+      await tester.pumpAndSettle();
+    });
+
+    for (final conAtras in [true, false]) {
+      testWidgets('cerrarla durante el envío (atrás: $conAtras) no lo cancela '
+          'ni cierra el detalle', (tester) async {
+        final repo = _Repo();
+        final s = (await tester.runAsync(() => repo.sembrar(dias)))!;
+        await _abrirAnular(tester, repo, s);
+        final respuesta = Completer<void>();
+        repo.backend.interceptarSiguiente(
+          'POST',
+          '/vacaciones/mis-solicitudes/${s.id}/anular',
+          (procesar) async {
+            await respuesta.future;
+            return procesar();
+          },
+        );
+        await tester.enterText(find.byType(TextField), 'Cambio de planes');
+        await tester.tap(_botonAnular);
+        await tester.pump();
+        if (conAtras) {
+          await tester.binding.handlePopRoute();
+        } else {
+          await tester.tap(find.bySemanticsLabel('Cerrar').last);
+        }
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 400));
+        await tester.pump(const Duration(milliseconds: 400));
+        expect(find.byType(AnularSolicitudSheet), findsNothing);
+        respuesta.complete();
+        await tester.pump(const Duration(seconds: 2));
+        await tester.pumpAndSettle();
+        expect(find.byType(DetalleSolicitudSheet), findsOneWidget);
+        expect(find.text('ANULADA'), findsOneWidget);
+      });
+    }
+
+    testWidgets('cerrarla justo antes del cierre automático no cierra también '
+        'el detalle', (tester) async {
+      final repo = _Repo();
+      final s = (await tester.runAsync(() => repo.sembrar(dias)))!;
+      await _abrirAnular(tester, repo, s);
+      await tester.enterText(find.byType(TextField), 'Cambio de planes');
+      await tester.tap(_botonAnular);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 850));
+      expect(find.text('Solicitud ${s.folioVisible} anulada'), findsOneWidget);
+      await tester.binding.handlePopRoute();
+      await tester.pump(const Duration(milliseconds: 60));
+      await tester.pumpAndSettle();
+      expect(find.byType(AnularSolicitudSheet), findsNothing);
+      expect(find.byType(DetalleSolicitudSheet), findsOneWidget);
+    });
   });
 }

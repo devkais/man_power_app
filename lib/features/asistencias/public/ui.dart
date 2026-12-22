@@ -9,8 +9,8 @@ export '../presentation/widgets/estado_asistencia_label.dart'
     show EstadoAsistenciaLabel;
 export '../presentation/widgets/marca_fila.dart'
     show
+        AvisoReintentar,
         EstadoMarcaLabel,
-        FuenteMarcaIcon,
         MarcaFila,
         NotaOrigenJornada,
         iconoEstadoMarca,

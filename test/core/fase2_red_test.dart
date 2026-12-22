@@ -90,7 +90,7 @@ void main() {
             retryAfter: Duration(seconds: 5),
           ),
         ),
-        const Duration(seconds: 5),
+        const Duration(seconds: 6),
       );
       expect(
         reintentoLectura(0, const ApiException('x', statusCode: 429)),

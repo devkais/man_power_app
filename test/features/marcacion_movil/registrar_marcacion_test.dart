@@ -381,6 +381,32 @@ void main() {
     expect(repo.llamadas, isEmpty);
   });
 
+  test(
+    'biometría ocupada: no envía nada y el siguiente intento sirve',
+    () async {
+      final exigida = contexto(biometria: BiometriaRequerida.local);
+      repo.actual = exigida;
+      telefono.biometriaDa = ResultadoBiometria.temporalmenteIndisponible;
+      final e = await error(exigida);
+      expect(e, isA<BiometriaOcupada>());
+      expect(e.message, 'La biometría está ocupada.');
+      expect(repo.llamadas, isEmpty);
+
+      telefono.biometriaDa = ResultadoBiometria.verificada;
+      expect(await marcar(exigida), isA<MarcacionRegistrada>());
+      expect(repo.enviadas.single.peticion.verificacionBiometrica, 'LOCAL');
+    },
+  );
+
+  test('fallo técnico de la biometría: no envía nada', () async {
+    telefono.falloBiometria = const FalloPreparacion();
+    expect(
+      await error(contexto(biometria: BiometriaRequerida.local)),
+      isA<FalloPreparacion>(),
+    );
+    expect(repo.llamadas, isEmpty);
+  });
+
   test('teléfono sin biometría: se envía y se declara NINGUNA', () async {
     telefono.biometriaDa = ResultadoBiometria.noDisponible;
     repo.actual = contexto(biometria: BiometriaRequerida.local);

@@ -106,14 +106,27 @@ class AuthViewModel extends AsyncNotifier<Usuario?> {
     state = const AsyncData(null);
   }
 
-  /// La persona abandonó el login en curso («Cambiar de usuario»): su
+  /// La persona abandonó el login en curso («Cambiar cuenta»): su
   /// respuesta, si llega, ya no autentica, y si el token alcanzó a guardarse
   /// se borra.
   void cancelarIngreso() {
     _operacion++;
     if (state.value == null && ref.read(sessionTokenProvider) != null) {
-      unawaited(_sesion.cerrar());
+      unawaited(_cerrarLocal());
     }
+  }
+
+  /// Cierra la sesión en este celular. Devuelve `false`, y el login lo avisa,
+  /// si no se pudo impedir que vuelva al reabrir la app.
+  Future<bool> _cerrarLocal() async {
+    final operacion = _operacion;
+    if (await _sesion.cerrar()) return true;
+    if (ref.mounted && operacion == _operacion) {
+      ref
+          .read(motivoCierreSesionProvider.notifier)
+          .registrar(MotivoCierreSesion.sesionSinBorrar);
+    }
+    return false;
   }
 
   /// `true` una sola vez tras restaurar la sesión: el coordinador de ciclo de
@@ -126,7 +139,8 @@ class AuthViewModel extends AsyncNotifier<Usuario?> {
 
   /// `POST /auth/refresh`: sustituye el token conservando la sesión y
   /// actualiza usuario y permisos. Las llamadas simultáneas comparten una sola
-  /// petición.
+  /// petición. Usuario y token se publican a la vez, antes de soltar a quien
+  /// espera la renovación.
   ///
   /// Un 401 (también `EQUIPO_BLOQUEADO`) o 403 `EQUIPO_REQUERIDO` guarda el
   /// motivo y expira la sesión. Sin red, 5xx, 429 o respuesta inesperada se
@@ -134,29 +148,28 @@ class AuthViewModel extends AsyncNotifier<Usuario?> {
   Future<void> renovarSesion() async {
     final token = ref.read(sessionTokenProvider);
     if (token == null || state.value == null) return;
-    final sesion = _sesion;
-    final serie = sesion.serie;
     Usuario? renovado;
     try {
-      final aplicado = await sesion.renovar(() async {
-        try {
-          final respuesta = await _repo.renovar(token);
-          renovado = respuesta.usuario;
-          return respuesta.accessToken;
-        } on ApiException catch (e) {
-          // Se decide antes de soltar a las peticiones que esperan: así ven
-          // que la sesión terminó y no salen con el token rechazado. El
-          // refresh no pasa por la política, se aplica aquí.
-          if (ref.mounted && ref.read(sessionTokenProvider) == token) {
-            ref.read(manejadorErroresSesionProvider)(e, tokenUsado: token);
+      await _sesion.renovar(
+        () async {
+          try {
+            final respuesta = await _repo.renovar(token);
+            renovado = respuesta.usuario;
+            return respuesta.accessToken;
+          } on ApiException catch (e) {
+            // Se decide antes de soltar a las peticiones que esperan: así ven
+            // que la sesión terminó y no salen con el token rechazado. El
+            // refresh no pasa por la política, se aplica aquí.
+            if (ref.mounted && ref.read(sessionTokenProvider) == token) {
+              ref.read(manejadorErroresSesionProvider)(e, tokenUsado: token);
+            }
+            rethrow;
           }
-          rethrow;
-        }
-      });
-      final usuario = renovado;
-      if (aplicado && usuario != null && ref.mounted && sesion.serie == serie) {
-        state = AsyncData(usuario);
-      }
+        },
+        alAplicar: () {
+          if (ref.mounted) state = AsyncData(renovado);
+        },
+      );
     } on Object {
       // La sesión se conserva (o la política ya la finalizó).
     }
@@ -232,15 +245,15 @@ class AuthViewModel extends AsyncNotifier<Usuario?> {
   /// pendiente o no haya red) y después avisa al servidor con el token de la
   /// sesión cerrada. Las peticiones de esa sesión que esperaban se cancelan.
   Future<void> signOut() async {
-    _operacion++;
+    final operacion = ++_operacion;
     final token = ref.read(sessionTokenProvider);
     ref.read(motivoCierreSesionProvider.notifier).olvidar();
     state = const AsyncData(null);
-    final cierre = _sesion.cerrar();
+    final cierre = _cerrarLocal();
     // Un fallo o una espera de las notificaciones (p. ej. el diálogo de
     // permiso) no retrasa ni impide el resto del cierre.
     final recordatorios = _cancelarRecordatorios();
-    await cierre;
+    final asegurada = await cierre;
     if (token != null) {
       try {
         await _repo.signOut(token);
@@ -248,6 +261,13 @@ class AuthViewModel extends AsyncNotifier<Usuario?> {
         // Sin red, token ya inválido o una respuesta que no se entiende: la
         // sesión local terminó igualmente.
       }
+    }
+    // El almacén pudo recuperarse mientras respondía el servidor.
+    if (!asegurada &&
+        await _sesion.completarCierre() &&
+        ref.mounted &&
+        operacion == _operacion) {
+      ref.read(motivoCierreSesionProvider.notifier).olvidar();
     }
     await recordatorios;
   }

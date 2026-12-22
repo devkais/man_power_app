@@ -7,8 +7,9 @@ import '../../../shared/domain/tono_estado.dart';
 /// dispositivo y se interpretan como [biometrico]. Una fuente que la app aún
 /// no conoce es [desconocida] (conserva su texto en `fuenteCodigo`).
 enum FuenteMarca {
-  /// Reloj biométrico (ZKTeco).
-  biometrico('BIOMETRICO', 'Reloj biométrico'),
+  /// Reloj biométrico (ZKTeco). La app solo se ocupa del celular: en pantalla
+  /// no se nombra el equipo.
+  biometrico('BIOMETRICO', 'En la empresa'),
 
   /// Celular del empleado.
   movil('MOVIL', 'Celular'),

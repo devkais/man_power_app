@@ -17,10 +17,10 @@ class EquipoBloqueadoView extends StatelessWidget {
   @override
   Widget build(BuildContext context) => AvisoEquipo(
     icono: Icons.phonelink_erase_rounded,
-    titulo: 'Celular no habilitado',
+    titulo: 'Celular bloqueado',
     texto: mensaje,
     acciones: [
-      PrimaryButton(label: 'Cambiar de usuario', onPressed: onCambiarUsuario),
+      PrimaryButton(label: 'Cambiar cuenta', onPressed: onCambiarUsuario),
     ],
   );
 }

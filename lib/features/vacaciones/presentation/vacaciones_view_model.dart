@@ -1,8 +1,8 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/network/api_exception.dart';
 import '../../../core/network/network_providers.dart';
-import '../../../core/utils/business_day.dart';
 import '../../auth/public/domain.dart';
 import '../../auth/public/providers.dart';
 import '../domain/vacaciones.dart';
@@ -69,9 +69,14 @@ class VacacionesViewModel extends AsyncNotifier<VacacionesState> {
   Future<VacacionesState> build() async {
     // Pertenece al inicio de sesión vigente: otra sesión empieza de cero.
     ref.watch(sesionIdProvider);
+    // Sin empleado vinculado el servidor siempre responde con error.
     final puedeVer = ref.watch(
       authViewModelProvider.select(
-        (s) => s.value?.puede(PermisoVacaciones.ver) ?? false,
+        (s) => switch (s.value) {
+          final usuario? =>
+            usuario.tieneEmpleado && usuario.puede(PermisoVacaciones.ver),
+          null => false,
+        },
       ),
     );
     if (!puedeVer) return const VacacionesState.sinLectura();
@@ -92,11 +97,20 @@ class VacacionesViewModel extends AsyncNotifier<VacacionesState> {
 
   /// Aplica en pantalla la respuesta del servidor apenas llega (sin esperar
   /// la recarga) y revalida en segundo plano lo que cambia de rebote: saldo,
-  /// pendientes y, al reprogramar, la solicitud anterior.
+  /// pendientes y, al reprogramar, la solicitud anterior. Un 404 o un 409 dice
+  /// que lo que hay en pantalla ya no es lo de ManPower: también se recarga.
   Future<SolicitudVacaciones> _aplicar(
     Future<SolicitudVacaciones> Function() accion,
   ) async {
-    final resultado = await accion();
+    final SolicitudVacaciones resultado;
+    try {
+      resultado = await accion();
+    } on ApiException catch (e) {
+      if (ref.mounted && (e.isNotFound || e.statusCode == 409)) {
+        ref.invalidateSelf();
+      }
+      rethrow;
+    }
     if (!ref.mounted) return resultado;
     final actual = state.value;
     if (actual != null && actual.visible) {
@@ -123,22 +137,6 @@ class VacacionesViewModel extends AsyncNotifier<VacacionesState> {
     required List<DiaSolicitud> dias,
     String? motivo,
   }) => _aplicar(() => _repo.editarSolicitud(id, dias: dias, motivo: motivo));
-
-  /// Revalida con el día y el estado de ahora (la hoja pudo quedar abierta
-  /// a medianoche o la solicitud cambiar): `null` si todavía se puede anular;
-  /// si no, el mensaje para el empleado.
-  String? motivoNoAnulable(SolicitudVacaciones original) {
-    ref.read(businessDayProvider.notifier).check();
-    final hoy = ref.read(businessDayProvider);
-    final actual = state.value?.porId(original.id) ?? original;
-    if (!actual.noIniciada(hoy)) {
-      return 'Estas vacaciones ya empezaron: ya no se pueden anular.';
-    }
-    if (!actual.puedeAnularse(hoy)) {
-      return 'Esta solicitud cambió y ya no se puede anular.';
-    }
-    return null;
-  }
 
   Future<SolicitudVacaciones> anularSolicitud(
     int id, {

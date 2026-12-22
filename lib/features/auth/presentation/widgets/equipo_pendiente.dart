@@ -26,20 +26,21 @@ class EquipoPendienteView extends StatelessWidget {
   @override
   Widget build(BuildContext context) => AvisoEquipo(
     icono: Icons.hourglass_top_rounded,
-    titulo: 'Tu celular está pendiente',
-    texto:
-        'Recursos Humanos debe aprobar este dispositivo para que puedas '
-        'acceder a la aplicación. Vuelve a entrar cuando te avisen.',
+    titulo: 'Celular pendiente',
+    texto: 'Espera la aprobación de RRHH.',
+    textoAccesible:
+        'Espera la aprobación de Recursos Humanos. Cuando te avisen, '
+        'reintenta el acceso.',
     error: error,
     acciones: [
       PrimaryButton(
-        label: 'Ya me aprobaron, entrar',
+        label: 'Reintentar acceso',
         loading: cargando,
         onPressed: onReintentar,
       ),
       TextButton(
         onPressed: onCambiarUsuario,
-        child: const Text('Cambiar de usuario'),
+        child: const Text('Cambiar cuenta'),
       ),
     ],
   );

@@ -1,11 +1,14 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../core/widgets/app_bottom_sheet.dart';
 import '../../features/auth/public/providers.dart';
 import '../../features/auth/public/ui.dart';
-import '../../features/marcacion_movil/presentation/marcacion_page.dart';
+import '../../features/marcacion_movil/presentation/marcar_asistencia_sheet.dart';
 import '../shell/main_shell.dart';
 import 'app_destinations.dart';
 import 'app_routes.dart';
@@ -22,7 +25,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
   ref.listen(authViewModelProvider, (_, s) => sesion.value = estado(s));
   ref.onDispose(sesion.dispose);
 
-  return GoRouter(
+  final router = GoRouter(
     navigatorKey: _rootKey,
     initialLocation: AppRoutes.splash,
     debugLogDiagnostics: kDebugMode,
@@ -45,12 +48,10 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: AppRoutes.marcar,
         parentNavigatorKey: _rootKey,
-        builder: (_, _) => _SobreElShell(
-          child: MarcacionPage(
-            volver: (context) =>
-                context.canPop() ? context.pop() : context.go(AppRoutes.inicio),
-            verRegistros: (context) => context.go(AppRoutes.asistencias),
-          ),
+        pageBuilder: (_, state) => BottomSheetPage<void>(
+          key: state.pageKey,
+          name: state.name ?? state.path,
+          child: const MarcarAsistenciaSheet(),
         ),
       ),
       StatefulShellRoute.indexedStack(
@@ -70,40 +71,18 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       ),
     ],
   );
+
+  // Marcar por enlace directo (`go`) queda sola: se rehace sobre Inicio, porque
+  // los coordinadores de la sesión viven en el shell. En una microtarea, para
+  // no navegar mientras el router está notificando.
+  void ponerShellDebajo() => scheduleMicrotask(() {
+    if (!ref.mounted) return;
+    final rutas = router.routerDelegate.currentConfiguration.matches;
+    if (rutas.length != 1 || !router.marcarAbierta) return;
+    router.go(AppRoutes.inicio);
+    router.abrirMarcar();
+  });
+  router.routerDelegate.addListener(ponerShellDebajo);
+  ref.onDispose(() => router.routerDelegate.removeListener(ponerShellDebajo));
+  return router;
 });
-
-/// Garantiza que el shell quede debajo de una ruta secundaria: sus
-/// coordinadores (entre ellos la renovación al volver a primer plano) viven en
-/// `MainShell`. Con `push` ya lo está; abierta por enlace directo (`go`) se
-/// rehace como Inicio con la ruta encima.
-class _SobreElShell extends StatefulWidget {
-  const _SobreElShell({required this.child});
-
-  final Widget child;
-
-  @override
-  State<_SobreElShell> createState() => _SobreElShellState();
-}
-
-class _SobreElShellState extends State<_SobreElShell> {
-  bool? _conShell;
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    if (_conShell != null) return;
-    final router = GoRouter.of(context);
-    _conShell = router.canPop();
-    if (_conShell!) return;
-    final ruta = GoRouterState.of(context).uri.toString();
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
-      router.go(AppRoutes.inicio);
-      router.push<void>(ruta);
-    });
-  }
-
-  @override
-  Widget build(BuildContext context) =>
-      _conShell! ? widget.child : const Scaffold();
-}

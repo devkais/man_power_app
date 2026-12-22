@@ -162,9 +162,7 @@ class DetalleJornadaSheet extends ConsumerWidget {
           ),
         if (dia.estado == EstadoAsistencia.sinCalcular) ...[
           const SizedBox(height: AppSpacing.lg),
-          const CaptionText(
-            'Esta jornada aún no tiene cálculo diario; no se considera ausencia.',
-          ),
+          const CaptionText('Aún sin calcular. No es una ausencia.'),
         ],
       ],
     );

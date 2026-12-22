@@ -135,6 +135,14 @@ class NetworkException extends AppException {
       );
 }
 
+/// La API respondió 2xx con algo que no es JSON (p. ej. el HTML de un proxy).
+/// En una escritura no dice si se guardó. Que el JSON tenga la forma esperada
+/// lo comprueba el repositorio de cada módulo.
+class UnreadableResponseException extends AppException {
+  const UnreadableResponseException()
+    : super('No pudimos leer la respuesta del servidor. Inténtalo más tarde.');
+}
+
 /// La sesión que originó una petición autenticada dejó de ser la vigente
 /// (cerró sesión o entró otra cuenta) mientras la petición esperaba o estaba en
 /// vuelo. La operación se cancela y su resultado se descarta.
@@ -145,7 +153,9 @@ class SessionChangedException extends AppException {
 
 /// Reintentos automáticos de las lecturas (providers de Riverpod): solo
 /// fallos recuperables y pocas veces. Los errores permanentes (400, 403,
-/// 404, ...) no se repiten. Ante un 429 se espera lo que pida el servidor.
+/// 404, ...) no se repiten. Ante un 429 se espera lo que pida el servidor y un
+/// segundo más: `Retry-After` viene en segundos enteros y el reintento no debe
+/// salir unos milisegundos antes.
 Duration? reintentoLectura(int intento, Object error) {
   if (error is NetworkException) {
     return intento < 2 ? Duration(seconds: 1 << intento) : null;
@@ -156,7 +166,7 @@ Duration? reintentoLectura(int intento, Object error) {
       return intento == 0 &&
               espera != null &&
               espera <= const Duration(seconds: 30)
-          ? espera
+          ? espera + const Duration(seconds: 1)
           : null;
     }
     if (error.statusCode >= 500) {

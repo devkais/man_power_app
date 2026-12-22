@@ -5,13 +5,16 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/extensions/context_extensions.dart';
 import '../../../core/theme/tokens/app_spacing.dart';
 import '../../../core/utils/business_day.dart';
+import '../../../core/utils/dates.dart';
 import '../../../core/utils/formatters.dart';
 import '../../../core/widgets/widgets.dart';
 import '../../../shared/presentation/async_value_view.dart';
 import '../../../shared/presentation/empleado_header.dart';
-import '../../../shared/presentation/tono_estado_style.dart';
+import '../../../shared/presentation/pagina_sin_empleado.dart';
+import '../../auth/public/providers.dart';
 import '../domain/asistencia.dart';
 import 'asistencias_providers.dart';
+import 'asistencias_sync.dart';
 import 'marcaciones_mes_view_model.dart';
 import 'widgets/detalle_jornada_sheet.dart';
 import 'widgets/estado_asistencia_label.dart';
@@ -37,6 +40,22 @@ class _AsistenciasPageState extends ConsumerState<AsistenciasPage> {
   _Vista _vista = _Vista.jornadas;
   _FiltroJornada _filtro = _FiltroJornada.todas;
 
+  bool? _visible;
+
+  /// Las pestañas siguen montadas al cambiar de una a otra: la que no se ve
+  /// (o queda tapada por otra página) tiene los tickers apagados.
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final visible = TickerMode.valuesOf(context).enabled;
+    final volvio = visible && _visible == false;
+    _visible = visible;
+    if (!volvio) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) ref.read(actualizarAlMostrarProvider)();
+    });
+  }
+
   bool _coincide(DiaAsistencia d) => switch (_filtro) {
     _FiltroJornada.todas => true,
     _FiltroJornada.completas => d.estado == EstadoAsistencia.completa,
@@ -45,6 +64,12 @@ class _AsistenciasPageState extends ConsumerState<AsistenciasPage> {
 
   @override
   Widget build(BuildContext context) {
+    // Sin empleado vinculado no hay nada que consultar ni que marcar: el motivo
+    // lo dice la franja del shell.
+    final tieneEmpleado = ref.watch(
+      usuarioActualProvider.select((u) => u.tieneEmpleado),
+    );
+    if (!tieneEmpleado) return const PaginaSinEmpleado(titulo: 'Asistencias');
     final periodo = ref.watch(periodoMesActualProvider);
     final reporte = ref.watch(reporteAsistenciasProvider(periodo));
     // Las marcaciones solo se piden al abrir esa vista.
@@ -58,7 +83,14 @@ class _AsistenciasPageState extends ConsumerState<AsistenciasPage> {
         ref.read(marcacionesMesViewModelProvider.notifier).reiniciar();
       }
       ref.read(refrescarAsistenciasProvider)();
-      await ref.read(reporteAsistenciasProvider(periodo).future);
+      try {
+        // El periodo se lee ahora: al refrescar pudo cambiar el día.
+        await ref.read(
+          reporteAsistenciasProvider(ref.read(periodoMesActualProvider)).future,
+        );
+      } on Object {
+        // La pantalla ya muestra el error.
+      }
     }
 
     return PageScaffold(
@@ -70,26 +102,40 @@ class _AsistenciasPageState extends ConsumerState<AsistenciasPage> {
             Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                SectionHeader(
-                  title: 'Asistencias',
-                  large: true,
-                  trailing: _SelectorMes(mes: periodo.inicio),
+                // Con texto ampliado no caben juntos: el mes baja.
+                Wrap(
+                  alignment: WrapAlignment.spaceBetween,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  spacing: AppSpacing.sm,
+                  runSpacing: AppSpacing.xs,
+                  children: [
+                    Text('Asistencias', style: context.text.headlineLarge),
+                    _SelectorMes(mes: periodo.inicio),
+                  ],
                 ),
+                const SizedBox(height: AppSpacing.lg),
+                AsyncValueView(
+                  value: _conservar(reporte),
+                  onRetry: refrescar,
+                  data: (r) => _Resumen(reporte: r),
+                ),
+                if (_sinActualizar(reporte)) ...[
+                  const SizedBox(height: AppSpacing.sm),
+                  AvisoReintentar(
+                    texto: 'No pudimos actualizar',
+                    onRetry: refrescar,
+                  ),
+                ],
+                // Fuera del resumen: se puede marcar aunque este falle.
                 if (widget.marcarAsistencia case final marcar?) ...[
-                  const SizedBox(height: AppSpacing.md),
+                  const SizedBox(height: AppSpacing.lg),
                   PrimaryButton(
                     label: 'Marcar asistencia',
-                    icon: Icons.fingerprint_rounded,
+                    icon: Icons.smartphone_rounded,
                     size: ButtonSize.compact,
                     onPressed: () => marcar(context),
                   ),
                 ],
-                const SizedBox(height: AppSpacing.lg),
-                AsyncValueView(
-                  value: reporte,
-                  onRetry: refrescar,
-                  data: (r) => _Resumen(reporte: r),
-                ),
               ],
             ),
             SegmentedControl<_Vista>(
@@ -105,10 +151,10 @@ class _AsistenciasPageState extends ConsumerState<AsistenciasPage> {
                 ),
               ],
             ),
+            // La carga y el error del reporte ya se ven arriba.
             if (_vista == _Vista.jornadas)
-              AsyncValueView(
-                value: reporte,
-                data: (r) => _Jornadas(
+              if (reporte.value case final r?)
+                _Jornadas(
                   // Fines de semana solo si tienen jornada, marcas u horario.
                   dias: [
                     for (final d in r.diasRecientes)
@@ -117,11 +163,14 @@ class _AsistenciasPageState extends ConsumerState<AsistenciasPage> {
                   filtro: _filtro,
                   coincide: _coincide,
                   onFiltro: (f) => setState(() => _filtro = f),
-                ),
-              )
+                )
+              else
+                const SizedBox.shrink()
             else
               _Marcaciones(
                 value: marcaciones!.valor,
+                hoy: ref.watch(businessDayProvider),
+                motivoYaVisible: reporte.hasError && !reporte.hasValue,
                 onPagina: ref
                     .read(marcacionesMesViewModelProvider.notifier)
                     .irA,
@@ -135,6 +184,12 @@ class _AsistenciasPageState extends ConsumerState<AsistenciasPage> {
     );
   }
 }
+
+/// Una recarga fallida no borra lo ya leído de este mismo periodo.
+AsyncValue<T> _conservar<T>(AsyncValue<T> v) =>
+    v.hasError && v.hasValue ? AsyncData(v.requireValue) : v;
+
+bool _sinActualizar(AsyncValue<Object?> v) => v.hasError && v.hasValue;
 
 // ── Resumen ────────────────────────────────────────────────────────────────
 
@@ -239,27 +294,14 @@ class _Resumen extends StatelessWidget {
         ),
         if ((reporte.marcasPendientes ?? 0) > 0) ...[
           const SizedBox(height: AppSpacing.md),
-          Row(
-            children: [
-              Expanded(
-                child: StatusLabel(
-                  label: 'Marcas en revisión',
-                  icon: iconoEstadoMarca(EstadoMarca.pendiente),
-                  color: EstadoMarca.pendiente.tono.color(context),
-                ),
-              ),
-              Text('${reporte.marcasPendientes}', style: context.mono()),
-            ],
-          ),
+          EnRevisionLabel(cantidad: reporte.marcasPendientes!),
         ],
         if (!reporte.controlAsistencia) ...[
           const SizedBox(height: AppSpacing.md),
           const FeedbackBanner(
             type: FeedbackType.error,
             textAlign: TextAlign.start,
-            message:
-                'Tu control de asistencia está deshabilitado; '
-                'se muestra el historial.',
+            message: 'Control de asistencia deshabilitado',
           ),
         ],
       ],
@@ -317,7 +359,7 @@ class _Jornadas extends StatelessWidget {
         const SectionHeader(title: 'Registros'),
         const SizedBox(height: AppSpacing.md),
         if (visibles.isEmpty)
-          const CaptionText('No hay registros con este filtro.')
+          const CaptionText('Sin registros')
         else
           GroupedList(
             children: [for (final d in visibles) _JornadaTile(dia: d)],
@@ -483,14 +525,43 @@ class _LineaIncidencia extends StatelessWidget {
 
 // ── Marcaciones ────────────────────────────────────────────────────────────
 
+/// Marcas agrupadas por día, en el orden en que llegan.
+List<(DateTime, List<Marcacion>)> _porDia(List<Marcacion> marcas) {
+  final grupos = <(DateTime, List<Marcacion>)>[];
+  for (final m in marcas) {
+    final dia = Dates.dateOnly(m.fecha);
+    if (grupos.isEmpty || grupos.last.$1 != dia) grupos.add((dia, []));
+    grupos.last.$2.add(m);
+  }
+  return grupos;
+}
+
+/// Al recargar, lo desplegado sigue en su marca. ManPower puede repetir un
+/// registro: el número de repetición evita dos claves iguales.
+Key _claveFila(List<Marcacion> marcas, int i) {
+  (DateTime, String) id(Marcacion m) => (m.instante, m.fuenteCodigo);
+  final m = marcas[i];
+  final repeticion = marcas.take(i).where((o) => id(o) == id(m)).length;
+  return ValueKey((id(m), repeticion));
+}
+
+String _nombreDia(DateTime dia, DateTime hoy) =>
+    Dates.isSameDay(dia, hoy) ? 'Hoy' : Fmt.longDay(dia);
+
 class _Marcaciones extends StatelessWidget {
   const _Marcaciones({
     required this.value,
+    required this.hoy,
+    required this.motivoYaVisible,
     required this.onPagina,
     required this.onRetry,
   });
 
   final AsyncValue<PaginaMarcaciones> value;
+  final DateTime hoy;
+
+  /// El reporte también falló: el porqué ya se lee arriba y no se repite.
+  final bool motivoYaVisible;
   final ValueChanged<int> onPagina;
   final VoidCallback onRetry;
 
@@ -509,58 +580,86 @@ class _Marcaciones extends StatelessWidget {
               : null,
         ),
         const SizedBox(height: AppSpacing.md),
-        AsyncValueView(
-          value: value,
-          onRetry: onRetry,
-          data: (p) {
-            if (p.totalPages == 0) {
-              return const CaptionText('No hay marcaciones en este periodo.');
-            }
-            // La página quedó fuera del total: el ViewModel ya pasa a la
-            // última válida; mientras tanto no se dibuja nada.
-            if (p.page > p.totalPages) return const SizedBox(height: 48);
-            return Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                GroupedList(
-                  children: [for (final m in p.data) MarcaFila(marca: m)],
-                ),
-                const SizedBox(height: AppSpacing.md),
-                Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: AppSpacing.xs,
-                  ),
-                  child: Row(
-                    children: [
-                      _PaginaBoton(
-                        label: 'Anterior',
-                        onTap: p.tieneAnterior
-                            ? () => onPagina(p.page - 1)
-                            : null,
-                      ),
-                      Expanded(
-                        child: Text(
-                          'Página ${p.page} de ${p.totalPages}',
-                          textAlign: TextAlign.center,
-                          style: context.text.labelMedium?.copyWith(
-                            color: variant,
-                            fontFeatures: const [FontFeature.tabularFigures()],
+        if (_sinActualizar(value)) ...[
+          AvisoReintentar(texto: 'No pudimos actualizar', onRetry: onRetry),
+          const SizedBox(height: AppSpacing.sm),
+        ],
+        if (motivoYaVisible && value.hasError && !value.hasValue)
+          AvisoReintentar(
+            texto: 'No pudimos cargar tus marcas',
+            onRetry: onRetry,
+          )
+        else
+          AsyncValueView(
+            value: _conservar(value),
+            onRetry: onRetry,
+            data: (p) {
+              if (p.totalPages == 0) {
+                return const CaptionText('Sin marcaciones');
+              }
+              // La página quedó fuera del total: el ViewModel ya pasa a la
+              // última válida; mientras tanto no se dibuja nada.
+              if (p.page > p.totalPages) return const SizedBox(height: 48);
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  for (final (dia, marcas) in _porDia(p.data)) ...[
+                    GroupedList(
+                      header: _nombreDia(dia, hoy),
+                      children: [
+                        for (final (i, m) in marcas.indexed)
+                          MarcaFila(key: _claveFila(marcas, i), marca: m),
+                      ],
+                    ),
+                    const SizedBox(height: AppSpacing.lg),
+                  ],
+                  Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: AppSpacing.xs,
+                    ),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Align(
+                            alignment: Alignment.centerLeft,
+                            child: _PaginaBoton(
+                              label: 'Anterior',
+                              onTap: p.tieneAnterior
+                                  ? () => onPagina(p.page - 1)
+                                  : null,
+                            ),
                           ),
                         ),
-                      ),
-                      _PaginaBoton(
-                        label: 'Siguiente',
-                        onTap: p.tieneSiguiente
-                            ? () => onPagina(p.page + 1)
-                            : null,
-                      ),
-                    ],
+                        Expanded(
+                          child: Text(
+                            'Página ${p.page} de ${p.totalPages}',
+                            textAlign: TextAlign.center,
+                            style: context.text.labelMedium?.copyWith(
+                              color: variant,
+                              fontFeatures: const [
+                                FontFeature.tabularFigures(),
+                              ],
+                            ),
+                          ),
+                        ),
+                        Expanded(
+                          child: Align(
+                            alignment: Alignment.centerRight,
+                            child: _PaginaBoton(
+                              label: 'Siguiente',
+                              onTap: p.tieneSiguiente
+                                  ? () => onPagina(p.page + 1)
+                                  : null,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
-                ),
-              ],
-            );
-          },
-        ),
+                ],
+              );
+            },
+          ),
       ],
     );
   }
@@ -623,9 +722,11 @@ class _SelectorMes extends ConsumerWidget {
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Text(
-              Fmt.monthYear(mes),
-              style: context.text.labelLarge?.copyWith(color: color),
+            Flexible(
+              child: Text(
+                Fmt.monthYear(mes),
+                style: context.text.labelLarge?.copyWith(color: color),
+              ),
             ),
             const SizedBox(width: 2),
             Icon(Icons.expand_more_rounded, size: 18, color: color),
@@ -649,7 +750,7 @@ Future<void> _elegirMes(
       final meses = mesesDisponibles(hoy);
       return BottomSheetLayout(
         title: 'Elegir mes',
-        subtitle: const CaptionText('Asistencias de los últimos 12 meses'),
+        subtitle: const CaptionText('Últimos 12 meses'),
         children: [
           GroupedList(
             children: [

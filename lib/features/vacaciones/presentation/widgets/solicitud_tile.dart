@@ -22,6 +22,10 @@ import '../../domain/vacaciones.dart';
     Icons.event_repeat_rounded,
     context.colors.onSurfaceVariant,
   ),
+  EstadoSolicitud.desconocido => (
+    Icons.help_outline_rounded,
+    context.colors.onSurfaceVariant,
+  ),
 };
 
 /// Etiqueta de estado de una solicitud.

@@ -141,50 +141,77 @@ class _SolicitarVacacionesSheetState
     _vm.elegirFin(fin);
   }
 
-  void _enviar() {
+  bool _motivoValido() {
     final error = MotivoField.validar(
       _motivo.text,
       obligatorio: widget.modo.motivoObligatorio,
     );
     setState(() => _errorMotivo = error);
-    if (error == null) _vm.enviar(_motivo.text);
+    return error == null;
+  }
+
+  void _enviar() {
+    if (_motivoValido()) _vm.enviar(_motivo.text);
+  }
+
+  Future<void> _reenviar(SolicitudVacacionesState estado) async {
+    if (estado.ocupado || !_motivoValido()) return;
+    if (estado.reenvioSinComprobar) {
+      final aceptado = await showConfirmDialog(
+        context,
+        title: '¿Enviar de nuevo?',
+        message: 'Puede que ya esté registrada y quede repetida.',
+        confirmLabel: 'Enviar',
+      );
+      if (!aceptado || !mounted) return;
+    }
+    await _vm.enviar(_motivo.text, sinComprobar: estado.reenvioSinComprobar);
   }
 
   /// Muestra el resultado un momento y cierra la hoja.
   Future<void> _cerrarTrasConfirmar() async {
     await Future<void>.delayed(const Duration(milliseconds: 1100));
-    if (mounted) Navigator.of(context).pop();
+    // Si ya se está cerrando, no se cierra lo que hay debajo.
+    if (mounted && (ModalRoute.of(context)?.isCurrent ?? false)) {
+      Navigator.of(context).pop();
+    }
   }
 
   String _mensajeConfirmada(
-    SolicitudVacaciones resultado,
-  ) => switch (widget.modo) {
+    SolicitudVacaciones resultado, {
+    required bool pudoExistir,
+  }) => switch (widget.modo) {
+    _ when pudoExistir =>
+      'Solicitud encontrada · Folio ${resultado.folioVisible}',
     ModoSolicitud.nueva =>
-      'Solicitud creada en estado PENDIENTE · Folio ${resultado.folioVisible}',
+      'Solicitud creada en estado ${resultado.estado.codigo} · '
+          'Folio ${resultado.folioVisible}',
     ModoSolicitud.editar => 'Solicitud ${resultado.folioVisible} actualizada',
     ModoSolicitud.reprogramar =>
-      'Nueva solicitud ${resultado.folioVisible} en PENDIENTE · '
+      'Nueva solicitud ${resultado.folioVisible} en '
+          '${resultado.estado.codigo} · '
           'la ${widget.solicitud!.folioVisible} quedó REPROGRAMADA',
   };
 
   static String _mensajePorConfirmar(SinConfirmar? motivo) => switch (motivo) {
-    null => 'Comprobando si se registró…',
+    null => 'Comprobando…',
     SinConfirmar.sinHistorial =>
-      'No pudimos confirmar si se registró y no tienes permiso para ver '
-          'tu historial. Consulta con Recursos Humanos antes de reenviarla.',
-    SinConfirmar.noAparece =>
-      'Todavía no aparece en tu historial. Puede tardar unos segundos: '
-          'comprueba de nuevo antes de volver a enviarla.',
-    SinConfirmar.sinConexion =>
-      'Se perdió la conexión y no sabemos si se registró. '
-          'Comprueba de nuevo cuando tengas conexión.',
+      'No sabemos si se registró. Consulta con Recursos Humanos antes de '
+          'reenviarla.',
+    // `sinCambios` es solo de la anulación.
+    SinConfirmar.noAparece ||
+    SinConfirmar.sinCambios => 'Todavía no aparece en tu historial.',
+    SinConfirmar.sinConexion => 'No sabemos si se registró.',
   };
 
   @override
   Widget build(BuildContext context) {
     final provider = solicitudVacacionesViewModelProvider(_formulario);
     ref.listen(provider.select((s) => s.envio), (_, envio) {
-      if (envio is Confirmada) _cerrarTrasConfirmar();
+      // Con cambios sin enviar, la persona cierra cuando lo haya leído.
+      if (envio is Confirmada && !envio.cambiosSinEnviar) {
+        _cerrarTrasConfirmar();
+      }
     });
 
     final colors = context.colors;
@@ -198,32 +225,36 @@ class _SolicitarVacacionesSheetState
     final total = borrador.total;
     final variosDias = borrador.variosDias;
     final porConfirmar = envio is PorConfirmar ? envio : null;
-    final exito = envio is Confirmada
-        ? _mensajeConfirmada(envio.solicitud)
+    final exito = envio is Confirmada && !envio.cambiosSinEnviar
+        ? _mensajeConfirmada(envio.solicitud, pudoExistir: envio.pudoExistir)
         : null;
+    final avisoEnvio = switch (envio) {
+      PorConfirmar(:final motivo) => _mensajePorConfirmar(motivo),
+      Confirmada(cambiosSinEnviar: true, :final solicitud) =>
+        'Tu envío anterior sí se registró · Folio ${solicitud.folioVisible}. '
+            'Los cambios de ahora no se enviaron.',
+      _ => null,
+    };
 
     final errorBloqueo = switch (contexto.bloqueo) {
-      BloqueoSolicitud.sinPermiso =>
-        'No tienes permiso para realizar esta acción.',
+      // Ya registrada: al recargar, la original puede no admitir más cambios.
+      _ when envio is Confirmada => null,
+      BloqueoSolicitud.sinPermiso => 'No tienes permiso para esto.',
       BloqueoSolicitud.sinCuenta =>
         'No tienes una cuenta activa de vacaciones.',
-      BloqueoSolicitud.fechaPasada =>
-        'Las fechas elegidas ya pasaron. Elige nuevas fechas; el resto de '
-            'tu solicitud se conserva.',
-      BloqueoSolicitud.yaIniciada =>
-        'Estas vacaciones ya empezaron: ya no se pueden editar ni '
-            'reprogramar.',
-      BloqueoSolicitud.noDisponible =>
-        'Esta solicitud cambió y ya no admite esta acción.',
+      BloqueoSolicitud.sinFechas => 'Elige al menos un día hábil.',
+      BloqueoSolicitud.demasiadasFechas =>
+        'Máximo $maxFechasSolicitud fechas por solicitud.',
+      BloqueoSolicitud.fechasRepetidas => 'Hay fechas repetidas. Elige otras.',
+      BloqueoSolicitud.fechaPasada => 'Esas fechas ya pasaron. Elige otras.',
+      BloqueoSolicitud.yaIniciada => 'Estas vacaciones ya empezaron.',
+      BloqueoSolicitud.noDisponible => 'Esta solicitud ya no admite cambios.',
       null => null,
     };
     final errorEnvio =
         _errorMotivo ?? (envio is EnvioRechazado ? envio.mensaje : null);
     final aviso = excede
-        ? 'Solicitas ${Fmt.dias(total)} y tu saldo actual es de '
-              '${Fmt.dias(proyeccion!.saldoActual)}'
-              '${proyeccion.otrosPendientes > 0 ? ' (${Fmt.number(proyeccion.otrosPendientes)} ya por aprobar)' : ''}. '
-              'Si se registra, quedará pendiente de aprobación.'
+        ? 'Supera tu saldo. Si se registra, quedará pendiente.'
         : null;
 
     final titulo = switch (widget.modo) {
@@ -267,8 +298,7 @@ class _SolicitarVacacionesSheetState
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: AppSpacing.xs),
             child: CaptionText(
-              'Se conservan los ${original!.dias.length} días registrados. '
-              'Cambia las fechas para modificarlos.',
+              'Se conservan los ${original!.dias.length} días registrados.',
             ),
           ),
         ],
@@ -358,30 +388,28 @@ class _SolicitarVacacionesSheetState
         FeedbackBanner(message: exito, type: FeedbackType.success),
         if (exito != null) const SizedBox(height: AppSpacing.lg),
         FeedbackBanner(
-          message: porConfirmar == null
-              ? null
-              : _mensajePorConfirmar(porConfirmar.motivo),
+          message: avisoEnvio,
           type: FeedbackType.warning,
           textAlign: TextAlign.start,
         ),
+        if (avisoEnvio != null) const SizedBox(height: AppSpacing.lg),
         if (porConfirmar != null) ...[
-          const SizedBox(height: AppSpacing.lg),
           PrimaryButton(
             label: 'Comprobar de nuevo',
             icon: Icons.refresh_rounded,
             loading: porConfirmar.comprobando,
-            onPressed: _vm.comprobar,
+            onPressed: () => _vm.comprobar(_motivo.text),
           ),
-          const SizedBox(height: AppSpacing.md),
-          Center(
-            child: LinkButton(
-              label: 'Enviar de nuevo',
-              trailingIcon: null,
-              onPressed: () {
-                if (!estado.ocupado) _enviar();
-              },
+          if (estado.puedeReenviar) ...[
+            const SizedBox(height: AppSpacing.md),
+            Center(
+              child: LinkButton(
+                label: 'Enviar de nuevo',
+                trailingIcon: null,
+                onPressed: () => _reenviar(estado),
+              ),
             ),
-          ),
+          ],
         ] else
           PrimaryButton(
             label: switch (widget.modo) {
@@ -391,10 +419,7 @@ class _SolicitarVacacionesSheetState
             },
             loading: envio is Enviando,
             // No depende del saldo: con `crear` y sin `ver` también se envía.
-            onPressed:
-                (errorBloqueo != null ||
-                    borrador.dias.isEmpty ||
-                    envio is Confirmada)
+            onPressed: (errorBloqueo != null || envio is Confirmada)
                 ? null
                 : _enviar,
           ),

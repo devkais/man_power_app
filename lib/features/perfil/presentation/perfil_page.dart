@@ -295,9 +295,8 @@ Future<bool> _explicarAvisosExactos(BuildContext context) => showConfirmDialog(
   context,
   title: 'Avisos a la hora exacta',
   message:
-      'Para que el recordatorio llegue a tiempo, permite «Alarmas y '
-      'recordatorios» para KAIS en el ajuste que se abrirá. Sin ese '
-      'permiso, Android puede retrasarlo hasta una hora.',
+      'Activa «Alarmas y recordatorios» para KAIS en el ajuste que se '
+      'abrirá. Si no, pueden llegar hasta una hora tarde.',
   confirmLabel: 'Permitir',
   cancelLabel: 'Ahora no',
 );
@@ -311,7 +310,7 @@ class _Cuenta extends ConsumerWidget {
     final confirmar = await showConfirmDialog(
       context,
       title: '¿Cerrar sesión?',
-      message: 'Tendrás que ingresar de nuevo tu usuario y contraseña.',
+      message: 'Tendrás que ingresar de nuevo.',
       confirmLabel: 'Cerrar sesión',
       destructive: true,
     );
@@ -354,9 +353,7 @@ class _Cuenta extends ConsumerWidget {
               iconColor: variant,
               title: 'Versión de la app',
               subtitle: nueva == null
-                  ? (puedeActualizar
-                        ? 'Toca para buscar actualizaciones'
-                        : null)
+                  ? (puedeActualizar ? 'Buscar actualizaciones' : null)
                   : 'Disponible la ${nueva.versionName}',
               trailing: Text(info.versionVisible, style: context.mono(variant)),
               onTap: puedeActualizar

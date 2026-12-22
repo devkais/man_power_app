@@ -6,8 +6,8 @@ import '../../../core/network/api_client.dart';
 import '../../../core/network/network_providers.dart';
 import '../domain/politica_sesion.dart';
 
-/// Motivo por el que la sesión terminó sin que la persona lo pidiera; `null`
-/// si no hay (o si cerró sesión ella misma). La pantalla de login lo muestra
+/// Lo que hay que explicar de la sesión anterior; `null` si nada (p. ej. la
+/// persona cerró sesión y se borró bien). La pantalla de login lo muestra
 /// y el siguiente inicio de sesión lo borra.
 class MotivoCierreSesionNotifier extends Notifier<MotivoCierreSesion?> {
   @override
@@ -39,4 +39,18 @@ final manejadorErroresSesionProvider = Provider<AuthErrorHandler>(
     ref.read(motivoCierreSesionProvider.notifier).registrar(motivo);
     unawaited(ref.read(sessionTokenProvider.notifier).expirar(tokenUsado));
   },
+);
+
+/// La espera de la renovación de la sesión en curso, o `null` si no hay
+/// ninguna (así quien envía no cede el turno). Al terminar, el token, el
+/// usuario y los permisos ya son los vigentes. Nunca lanza: quien espera
+/// comprueba después si la sesión sigue siendo la misma. La usan los envíos que
+/// validan permisos antes de llamar al servidor.
+final esperarRenovacionProvider = Provider<Future<void>? Function()>(
+  (ref) =>
+      () => ref
+          .read(sessionTokenProvider.notifier)
+          .renovacionEnCurso
+          // La política de sesión ya decidió.
+          ?.catchError((Object _) {}),
 );

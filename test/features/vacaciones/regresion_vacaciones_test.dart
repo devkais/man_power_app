@@ -19,6 +19,7 @@ import 'package:man_power_app/features/vacaciones/domain/vacaciones.dart';
 import 'package:man_power_app/features/vacaciones/domain/vacaciones_repository.dart';
 import 'package:man_power_app/features/vacaciones/presentation/vacaciones_page.dart';
 import 'package:man_power_app/features/vacaciones/presentation/vacaciones_providers.dart';
+import 'package:man_power_app/shared/presentation/empleado_header.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../support/fake_api_backend.dart';
@@ -27,8 +28,12 @@ class _SoloCuenta implements VacacionesRepository {
   _SoloCuenta(this.cuenta);
   final CuentaVacaciones? cuenta;
 
+  bool falla = false;
+
   @override
-  Future<CuentaVacaciones?> obtenerCuenta() async => cuenta;
+  Future<CuentaVacaciones?> obtenerCuenta() async => falla
+      ? throw const ApiException('Sin servicio', statusCode: 400)
+      : cuenta;
 
   @override
   Future<List<SolicitudVacaciones>> obtenerSolicitudes() async => const [];
@@ -63,7 +68,12 @@ CuentaVacaciones _cuenta(double saldo) => CuentaVacaciones(
   totalAjustes: saldo - 15,
 );
 
-Future<void> _abrirPagina(WidgetTester tester, CuentaVacaciones? cuenta) async {
+Future<_SoloCuenta> _abrirPagina(
+  WidgetTester tester,
+  CuentaVacaciones? cuenta, {
+  bool falla = false,
+}) async {
+  final repo = _SoloCuenta(cuenta)..falla = falla;
   BusinessClock.nowUtc = () => DateTime.utc(2026, 12, 8, 15);
   addTearDown(BusinessClock.reset);
   SharedPreferences.setMockInitialValues({});
@@ -78,7 +88,7 @@ Future<void> _abrirPagina(WidgetTester tester, CuentaVacaciones? cuenta) async {
           prefs: prefs,
           config: const AppConfig(apiBaseUrl: 'https://test.local/api'),
         ),
-        vacacionesRepositoryProvider.overrideWithValue(_SoloCuenta(cuenta)),
+        vacacionesRepositoryProvider.overrideWithValue(repo),
         authViewModelProvider.overrideWith(_AuthFijo.new),
         usuarioActualProvider.overrideWithValue(_usuario),
       ],
@@ -86,9 +96,26 @@ Future<void> _abrirPagina(WidgetTester tester, CuentaVacaciones? cuenta) async {
     ),
   );
   await tester.pumpAndSettle();
+  return repo;
 }
 
 void main() {
+  testWidgets('si la carga falla, el error se ve bajo el encabezado y se '
+      'puede reintentar', (tester) async {
+    final repo = await _abrirPagina(tester, _cuenta(5), falla: true);
+    final titulo = tester.getRect(find.text('Vacaciones'));
+    final error = tester.getRect(find.text('Sin servicio'));
+    final encabezado = tester.getRect(find.byType(EmpleadoHeader));
+    expect(titulo.top, greaterThanOrEqualTo(encabezado.bottom));
+    expect(error.top, greaterThan(titulo.bottom));
+    expect(error.left, titulo.left);
+
+    repo.falla = false;
+    await tester.tap(find.text('Reintentar'));
+    await tester.pumpAndSettle();
+    expect(find.text(Fmt.dias(5)), findsOneWidget);
+  });
+
   group('estados del saldo', () {
     testWidgets('cuenta inexistente no se muestra como saldo cero', (
       tester,

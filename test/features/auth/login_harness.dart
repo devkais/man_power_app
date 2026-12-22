@@ -7,6 +7,7 @@ import 'package:man_power_app/core/network/network_providers.dart';
 import 'package:man_power_app/core/notifications/local_notifications.dart';
 import 'package:man_power_app/core/platform/device_providers.dart';
 import 'package:man_power_app/core/storage/installation_storage.dart';
+import 'package:man_power_app/core/storage/session_restore_lock.dart';
 import 'package:man_power_app/core/storage/token_storage.dart';
 import 'package:man_power_app/core/utils/business_clock.dart';
 import 'package:man_power_app/shared/presentation/refrescar.dart';
@@ -36,6 +37,9 @@ class Registro implements ApiTransport {
 class AlmacenToken extends MemoryTokenStorage {
   bool fallaEscritura = false;
 
+  /// Si no es `null`, las escrituras esperan a que termine.
+  Future<void>? retencion;
+
   /// Cuántos de los próximos borrados fallan.
   int borradosFallidos = 0;
 
@@ -50,6 +54,7 @@ class AlmacenToken extends MemoryTokenStorage {
 
   @override
   Future<void> write(String token) async {
+    await retencion;
     if (fallaEscritura) throw StateError('almacén no disponible');
     await super.write(token);
   }
@@ -67,17 +72,32 @@ class Celular {
   final identidad = MemoryInstallationValueStore();
   final token = AlmacenToken();
 
+  bool _usado = false;
+
   String get installationId => identidad.values['kais-installation-id']!;
 
-  Future<List<Override>> overrides({void Function()? recargar}) async {
+  Future<List<Override>> overrides({
+    void Function()? recargar,
+    SessionRestoreLock? senal,
+  }) async {
     BusinessClock.nowUtc = () => DateTime.utc(2026, 12, 8, 15);
-    SharedPreferences.setMockInitialValues({});
+    // Al reabrir, las preferencias se releen de lo guardado.
+    if (_usado) {
+      SharedPreferences.resetStatic();
+    } else {
+      SharedPreferences.setMockInitialValues({});
+      _usado = true;
+    }
     final prefs = await SharedPreferences.getInstance();
     final base = appOverrides(
       prefs: prefs,
       config: const AppConfig(apiBaseUrl: 'https://test.local/api'),
       info: const AppInfo(version: '1.0.7'),
     );
+    // La señal de restauración es el segundo override de `appOverrides`.
+    if (senal != null) {
+      base[1] = sessionRestoreLockProvider.overrideWithValue(senal);
+    }
     return [
       // La recarga global es el último override de `appOverrides`.
       ...recargar == null ? base : base.take(base.length - 1),

@@ -141,7 +141,9 @@ class _App {
       backend.marcacion(1042).registros.last;
 }
 
-final _boton = find.widgetWithText(PrimaryButton, 'Marcar asistencia');
+/// El de la hoja si está abierta (va encima); si no, el de Inicio.
+Finder get _boton =>
+    find.widgetWithText(PrimaryButton, 'Marcar asistencia').last;
 
 Future<void> _tocarBoton(WidgetTester tester) async {
   await tester.tap(_boton);
@@ -182,7 +184,7 @@ void main() {
     expect(cuerpo.containsKey('tokenIntegridad'), isFalse);
     expect(app.ultimaMarca['estado'], 'PENDIENTE');
     expect(app.ultimaMarca['motivos'], ['INTEGRIDAD_NO_DISPONIBLE']);
-    expect(find.text('Marca en revisión'), findsOneWidget);
+    expect(find.textContaining('Marca enviada a revisión'), findsOneWidget);
   });
 
   testWidgets('escenario 5: precisión insuficiente → PENDIENTE', (
@@ -196,7 +198,7 @@ void main() {
     await _tocarBoton(tester);
     expect(app.ultimaMarca['estado'], 'PENDIENTE');
     expect(app.ultimaMarca['motivos'], ['PRECISION_BAJA']);
-    expect(find.text('Marca en revisión'), findsOneWidget);
+    expect(find.textContaining('Marca enviada a revisión'), findsOneWidget);
   });
 
   testWidgets('escenario 6: lejos de la sucursal no se puede enviar', (
@@ -229,7 +231,7 @@ void main() {
     expect(app.ultimaMarca['estado'], 'RECHAZADA');
     expect(app.ultimaMarca['motivos'], ['FUERA_DE_RADIO']);
     expect(find.textContaining('estás a 420 m'), findsWidgets);
-    expect(find.text('Marca registrada'), findsNothing);
+    expect(find.textContaining('Marca registrada a las'), findsNothing);
   });
 
   testWidgets('escenario 8: integridad fallida → RECHAZADA', (tester) async {
@@ -240,7 +242,7 @@ void main() {
     await _marcar(tester);
     expect(app.ultimaMarca['estado'], 'RECHAZADA');
     expect(app.ultimaMarca['motivos'], ['INTEGRIDAD_FALLIDA']);
-    expect(find.text('Marca rechazada'), findsOneWidget);
+    expect(find.textContaining('No se registró: el celular'), findsOneWidget);
   });
 
   testWidgets('escenario 10: dos marcas seguidas → la segunda no se guarda', (
@@ -249,7 +251,9 @@ void main() {
     final app = _App();
     await app.entrar(tester);
     await _marcar(tester);
-    await _tocarBoton(tester);
+    await tester.tap(find.text('Listo'));
+    await tester.pumpAndSettle();
+    await _marcar(tester);
     expect(app.envios, 2);
     expect(app.backend.marcacion(1042).registros, hasLength(1));
     expect(
@@ -263,7 +267,7 @@ void main() {
     final app = _App();
     await app.entrar(tester);
     await _marcar(tester);
-    expect(find.text('Marca registrada'), findsOneWidget);
+    expect(find.textContaining('Marca registrada a las'), findsOneWidget);
 
     _ciclo(tester, _ocultar);
     await tester.pump();
@@ -273,8 +277,8 @@ void main() {
     _ciclo(tester, _mostrar);
     await tester.pumpAndSettle();
 
-    expect(find.text('Marca registrada'), findsNothing);
-    expect(find.text('Aún no hay marcaciones hoy.'), findsOneWidget);
+    expect(find.textContaining('Marca registrada a las'), findsNothing);
+    expect(find.text('Sin marcas hoy').hitTestable(), findsOneWidget);
     await _tocarBoton(tester);
     expect(app.backend.marcacion(1042).registros, hasLength(2));
     expect(app.ultimaMarca['motivos'], isEmpty);
@@ -324,7 +328,10 @@ void main() {
     expect(app.envios, 1);
     expect(app.backend.marcacion(1042).registros, hasLength(1));
     // Se ve la marca que el servidor sí guardó.
-    expect(find.textContaining('Celular'), findsWidgets);
+    expect(
+      find.bySemanticsLabel(RegExp('Última marca.*Celular')),
+      findsWidgets,
+    );
   });
 
   testWidgets('renovación durante una marcación: un solo envío', (
@@ -347,7 +354,7 @@ void main() {
     app.retenedor.marca!.complete();
     await tester.pumpAndSettle();
     expect(app.envios, 1);
-    expect(find.text('Marca registrada'), findsOneWidget);
+    expect(find.textContaining('Marca registrada a las'), findsOneWidget);
   });
 
   testWidgets('en reposo no hay consultas repetidas ni cambios globales cada '

@@ -40,11 +40,9 @@ final notificationNavigationProvider = Provider<void>((ref) {
       return;
     }
     pendiente = null;
-    if (actual.matches.any((m) => m.matchedLocation == AppRoutes.marcar)) {
-      return;
-    }
+    if (router.marcarAbierta) return;
     router.go(AppRoutes.inicio);
-    unawaited(router.push<void>(AppRoutes.marcar));
+    router.abrirMarcar();
   }
 
   // Fuera del aviso en curso: ni la sesión ni el router se cambian mientras

@@ -9,6 +9,7 @@ import '../core/platform/device_providers.dart';
 import '../core/utils/business_clock.dart';
 import '../core/utils/server_clock.dart';
 import '../core/storage/preferences.dart';
+import '../core/storage/session_restore_lock.dart';
 import 'avisos/fuentes_de_avisos.dart';
 import 'sesion/politica_de_sesion.dart';
 import 'shell/encabezado_y_refresco.dart';
@@ -30,6 +31,7 @@ List<Override> appOverrides({
       IntegrityConfig.fromEnvironment(apiBaseUrl: configuracion.apiBaseUrl);
   return [
     sharedPreferencesProvider.overrideWithValue(prefs),
+    sessionRestoreLockProvider.overrideWithValue(PreferencesRestoreLock(prefs)),
     appConfigProvider.overrideWithValue(configuracion),
     integrityConfigProvider.overrideWithValue(integrityConfig),
     if (info != null) appInfoProvider.overrideWithValue(info),

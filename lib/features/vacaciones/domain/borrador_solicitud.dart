@@ -19,6 +19,21 @@ enum ModoSolicitud {
 
 DateTime _soloFecha(DateTime d) => DateTime(d.year, d.month, d.day);
 
+/// Máximo de fechas (`dias.length`) por solicitud, según el contrato.
+const maxFechasSolicitud = 366;
+
+/// Por qué ManPower no aceptaría las fechas de una solicitud.
+enum ErrorFechas { ninguna, demasiadas, repetidas }
+
+/// Entre 1 y [maxFechasSolicitud] fechas, sin repetir ninguna. Cuenta fechas,
+/// no días descontados: una media jornada también es una fecha.
+ErrorFechas? validarFechas(List<DiaSolicitud> dias) {
+  if (dias.isEmpty) return ErrorFechas.ninguna;
+  if (dias.length > maxFechasSolicitud) return ErrorFechas.demasiadas;
+  final fechas = {for (final d in dias) _soloFecha(d.fecha)};
+  return fechas.length < dias.length ? ErrorFechas.repetidas : null;
+}
+
 /// Fechas y jornada elegidas en el formulario de solicitud, y los días que
 /// se enviarían con ellas.
 @immutable
@@ -238,10 +253,21 @@ class ProyeccionSaldo {
   bool get excede => trasAprobar < 0;
 }
 
+/// Si [a] y [b] piden las mismas fechas con las mismas jornadas, en cualquier
+/// orden.
+bool mismosDias(List<DiaSolicitud> a, List<DiaSolicitud> b) {
+  String clave(List<DiaSolicitud> dias) => ([
+    for (final d in dias)
+      '${d.fecha.year}-${d.fecha.month}-${d.fecha.day}:${d.jornada.codigo}',
+  ]..sort()).join(',');
+  return clave(a) == clave(b);
+}
+
 /// Busca en [historial] la escritura cuya respuesta se perdió. Compara todo
 /// lo enviado (no hay clave de idempotencia):
-/// - nueva: una solicitud que no existía antes ([idsPrevios]), pendiente y
-///   con los mismos días;
+/// - nueva: una solicitud que no existía antes ([idsPrevios]) con los mismos
+///   días, pendiente, ya resuelta por RRHH o en un estado que no se entiende.
+///   Sin conocer lo anterior (`null`), solo una pendiente;
 /// - editar: la misma solicitud con los mismos días y el mismo motivo (puede
 ///   ser lo único que cambió);
 /// - reprogramar: la nueva solicitud que viene de la original con los mismos
@@ -251,26 +277,28 @@ SolicitudVacaciones? solicitudRegistrada(
   required ModoSolicitud modo,
   required List<DiaSolicitud> dias,
   required String motivo,
-  required Set<int> idsPrevios,
+  required Set<int>? idsPrevios,
   SolicitudVacaciones? original,
 }) {
-  String clave(Iterable<DiaSolicitud> dias) => (dias.map((d) {
-    final f = d.fecha;
-    return '${f.year}-${f.month}-${f.day}:${d.jornada.codigo}';
-  }).toList()..sort()).join(',');
-  final enviados = clave(dias);
   for (final s in historial) {
     final coincide = switch (modo) {
       ModoSolicitud.nueva =>
-        !idsPrevios.contains(s.id) &&
-            s.estado == EstadoSolicitud.pendiente &&
-            clave(s.dias) == enviados,
+        switch (s.estado) {
+              EstadoSolicitud.pendiente =>
+                !(idsPrevios?.contains(s.id) ?? false),
+              EstadoSolicitud.aprobada ||
+              EstadoSolicitud.rechazada ||
+              EstadoSolicitud.desconocido =>
+                idsPrevios != null && !idsPrevios.contains(s.id),
+              EstadoSolicitud.anulada || EstadoSolicitud.reprogramada => false,
+            } &&
+            mismosDias(s.dias, dias),
       ModoSolicitud.editar =>
         s.id == original!.id &&
-            clave(s.dias) == enviados &&
+            mismosDias(s.dias, dias) &&
             (s.motivoSolicitud ?? '').trim() == motivo,
       ModoSolicitud.reprogramar =>
-        s.reprogramadaDesdeId == original!.id && clave(s.dias) == enviados,
+        s.reprogramadaDesdeId == original!.id && mismosDias(s.dias, dias),
     };
     if (coincide) return s;
   }

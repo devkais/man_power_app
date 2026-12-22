@@ -19,6 +19,28 @@ Future<T?> showAppBottomSheet<T>(
   );
 }
 
+/// La misma hoja de [showAppBottomSheet] como página de una ruta con dirección
+/// propia (`GoRoute.pageBuilder`): la ruta **es** la hoja.
+class BottomSheetPage<T> extends Page<T> {
+  const BottomSheetPage({required this.child, super.key, super.name});
+
+  final Widget child;
+
+  @override
+  Route<T> createRoute(BuildContext context) {
+    final textos = MaterialLocalizations.of(context);
+    return ModalBottomSheetRoute<T>(
+      settings: this,
+      isScrollControlled: true,
+      useSafeArea: true,
+      modalBarrierColor: Theme.of(context).bottomSheetTheme.modalBarrierColor,
+      barrierLabel: textos.scrimLabel,
+      barrierOnTapHint: textos.scrimOnTapHint(textos.bottomSheetLabel),
+      builder: (_) => child,
+    );
+  }
+}
+
 /// Estructura común de un bottom sheet: agarradera, título, subtítulo
 /// opcional, botón de cerrar y contenido.
 class BottomSheetLayout extends StatelessWidget {

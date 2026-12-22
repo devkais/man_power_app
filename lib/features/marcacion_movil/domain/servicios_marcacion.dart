@@ -34,9 +34,14 @@ enum ResultadoBiometria {
   /// El teléfono no tiene huella ni rostro que pedir. Se marca declarando
   /// `NINGUNA`: el servidor la deja en revisión (`BIOMETRIA_FALTANTE`).
   noDisponible,
+
+  /// Hay sensor, pero ahora está ocupado: no se marca y se puede reintentar.
+  temporalmenteIndisponible,
 }
 
 abstract interface class ServicioBiometria {
+  /// Lanza si la verificación no funciona en esta instalación: es un fallo
+  /// técnico, no un teléfono sin sensor, y detiene la marca.
   Future<ResultadoBiometria> verificar();
 }
 

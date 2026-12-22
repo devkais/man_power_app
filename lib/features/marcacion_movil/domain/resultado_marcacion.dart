@@ -89,7 +89,7 @@ sealed class ErrorMarcacion extends AppException {
       const SinRespuestaConcluyente(),
     // Error de programación del cliente: mensaje genérico.
     _ when estadoHttp == 400 => const MarcacionRechazadaPorServidor(
-      'No se pudo registrar la marca. Inténtalo de nuevo.',
+      'No pudimos registrar tu marca.',
       estadoHttp: 400,
     ),
     _ => MarcacionRechazadaPorServidor(
@@ -155,11 +155,15 @@ final class MarcacionRechazadaPorServidor extends ErrorMarcacion {
 /// Al registrar significa que la marca **pudo** guardarse.
 final class SinRespuestaConcluyente extends ErrorMarcacion {
   const SinRespuestaConcluyente()
-    : super('No se pudo conectar con el servidor. Intenta de nuevo.');
+    : sinRed = false,
+      super('No pudimos conectar con el servidor.');
 
   /// Fallo de red, no una respuesta 5xx.
   const SinRespuestaConcluyente.sinRed()
-    : super('Necesitas conexión para marcar.');
+    : sinRed = true,
+      super('Necesitas conexión para marcar.');
+
+  final bool sinRed;
 }
 
 // ── Requisitos que no se cumplen antes de enviar ─────────────────────────
@@ -197,7 +201,7 @@ final class UbicacionNoDisponible extends ErrorMarcacion {
   const UbicacionNoDisponible(this.causa, {this.problemas = const []})
     : super(
         causa == CausaUbicacion.sinPosicion
-            ? 'No pudimos obtener tu ubicación actual. Inténtalo de nuevo.'
+            ? 'No encontramos tu ubicación.'
             : 'Activa la ubicación precisa para marcar.',
       );
 
@@ -210,7 +214,12 @@ final class UbicacionNoDisponible extends ErrorMarcacion {
 /// Se pidió la huella o el rostro y el empleado canceló o no coincidió.
 final class BiometriaNoVerificada extends ErrorMarcacion {
   const BiometriaNoVerificada()
-    : super('Confirma tu identidad con huella o rostro para marcar.');
+    : super('Confirma tu huella o rostro para marcar.');
+}
+
+/// El sensor no está disponible en este momento: se puede volver a intentar.
+final class BiometriaOcupada extends ErrorMarcacion {
+  const BiometriaOcupada() : super('La biometría está ocupada.');
 }
 
 /// La llave o el identificador de este celular ya no existen. El siguiente
@@ -227,8 +236,7 @@ final class IdentidadPerdida extends ErrorMarcacion {
 
 /// Falló la firma u otro paso en el teléfono: no se envió nada.
 final class FalloPreparacion extends ErrorMarcacion {
-  const FalloPreparacion([this.causa])
-    : super('No se pudo preparar la marca. Inténtalo de nuevo.');
+  const FalloPreparacion([this.causa]) : super('No pudimos preparar tu marca.');
 
   final Object? causa;
 }

@@ -28,10 +28,16 @@ final class MarcacionSinRegistro extends Comprobacion {
   const MarcacionSinRegistro();
 }
 
-/// Varias candidatas, una de origen desconocido o registros incompletos: no se
-/// atribuye ninguna ni se afirma que no exista. Se puede volver a comprobar.
+/// Con el historial **completo** hay varias candidatas o una de origen
+/// desconocido: no se atribuye ninguna ni se afirma que no exista.
 final class MarcacionIncierta extends Comprobacion {
   const MarcacionIncierta();
+}
+
+/// Faltan registros del periodo: no se concluye nada. A diferencia de
+/// [MarcacionIncierta], no permite olvidar el intento.
+final class HistorialIncompleto extends Comprobacion {
+  const HistorialIncompleto();
 }
 
 /// No se pudo comprobar: se puede volver a intentar la comprobación.
@@ -59,6 +65,20 @@ class ComprobarMarcacion {
   /// Holgura después: el servidor puede recibir tarde una petición en vuelo.
   /// No confunde marcas: exige un minuto entre una y otra.
   static const margenPosterior = Duration(minutes: 1);
+
+  /// Los días en que pudo registrarse [intento]: dos si cruza la medianoche, y
+  /// nunca uno futuro (el servidor lo rechaza).
+  static PeriodoAsistencia periodoDe(
+    IntentoMarcacion intento, {
+    required DateTime hoy,
+  }) {
+    final dia = intento.diaDeNegocio;
+    if (!hoy.isAfter(dia)) return PeriodoAsistencia(dia, dia);
+    final limite = Dates.dateOnly(
+      BusinessClock.fromUtc(intento.hasta.add(margenPosterior)),
+    );
+    return PeriodoAsistencia(dia, limite.isBefore(hoy) ? limite : hoy);
+  }
 
   final MarcacionRepository repositorio;
   final ConsultarRegistros consultarRegistros;
@@ -117,21 +137,10 @@ class ComprobarMarcacion {
     }
 
     // Última del reloj, cruce de medianoche o algo que no cuadra: historial.
-    // Solo los días del intento, y nunca uno futuro: el servidor lo rechaza.
-    final limite = dia(intento.hasta.add(margenPosterior));
-    final registros = await consultarRegistros(
-      PeriodoAsistencia(
-        intento.diaDeNegocio,
-        !cruzaMedianoche
-            ? intento.diaDeNegocio
-            : limite.isBefore(hoy)
-            ? limite
-            : hoy,
-      ),
-    );
+    final registros = await consultarRegistros(periodoDe(intento, hoy: hoy));
     // Con páginas faltantes no encontrarla no prueba que no exista, y una
     // encontrada podría no ser la única.
-    if (!registros.completo) return const MarcacionIncierta();
+    if (!registros.completo) return const HistorialIncompleto();
 
     final marcas = [...registros.marcas];
     if (ultima != null && !marcas.any((m) => misma(m, ultima))) {

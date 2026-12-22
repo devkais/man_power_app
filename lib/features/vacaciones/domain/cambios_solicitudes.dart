@@ -78,9 +78,11 @@ class EventoSolicitud {
       '${d.day.toString().padLeft(2, '0')}';
 }
 
-/// Estados actuales por id de solicitud (`{"529": "APROBADA"}`).
+/// Estados actuales por id de solicitud (`{"529": "APROBADA"}`). Uno
+/// desconocido no se anota: se conserva el último que sí se entendió.
 Map<String, String> estadosDe(List<SolicitudVacaciones> solicitudes) => {
-  for (final s in solicitudes) '${s.id}': s.estado.codigo,
+  for (final s in solicitudes)
+    if (s.estado != EstadoSolicitud.desconocido) '${s.id}': s.estado.codigo,
 };
 
 /// Compara las solicitudes con los últimos estados conocidos y devuelve los
@@ -98,6 +100,7 @@ List<EventoSolicitud> detectarCambios({
   if (conocidos == null) return const [];
   final cambios = <EventoSolicitud>[];
   for (final s in solicitudes) {
+    if (s.estado == EstadoSolicitud.desconocido) continue;
     final antes = conocidos['${s.id}'];
     if (antes == null || antes == s.estado.codigo) continue;
     final repetidos = previos

@@ -64,14 +64,16 @@ class TramosCompactos extends StatelessWidget {
             children: [
               Icon(iconoTramo(i), size: 16, color: variant),
               const SizedBox(width: AppSpacing.xs),
-              Text.rich(
-                TextSpan(
-                  style: context.mono(variant),
-                  children: [
-                    hora(t.entradaRegistrada, t.minutosAtraso > 0),
-                    const TextSpan(text: ' → '),
-                    hora(t.salidaRegistrada, t.minutosSalidaAnticipada > 0),
-                  ],
+              Flexible(
+                child: Text.rich(
+                  TextSpan(
+                    style: context.mono(variant),
+                    children: [
+                      hora(t.entradaRegistrada, t.minutosAtraso > 0),
+                      const TextSpan(text: ' → '),
+                      hora(t.salidaRegistrada, t.minutosSalidaAnticipada > 0),
+                    ],
+                  ),
                 ),
               ),
             ],
@@ -178,8 +180,8 @@ class MarcasEnPildoras extends StatelessWidget {
         ),
         child: Column(
           children: [
-            // En pantallas angostas (4 píldoras por fila) la etiqueta se
-            // reduce en lugar de desbordar.
+            // En pantallas angostas (4 píldoras por fila) la etiqueta y la hora
+            // se reducen en lugar de desbordar o partirse.
             FittedBox(
               fit: BoxFit.scaleDown,
               child: Row(
@@ -197,11 +199,14 @@ class MarcasEnPildoras extends StatelessWidget {
               ),
             ),
             const SizedBox(height: 2),
-            Text(
-              hora,
-              style: context.mono(
-                acento ??
-                    (registrada ? colors.onSurface : colors.onSurfaceVariant),
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(
+                hora,
+                style: context.mono(
+                  acento ??
+                      (registrada ? colors.onSurface : colors.onSurfaceVariant),
+                ),
               ),
             ),
           ],

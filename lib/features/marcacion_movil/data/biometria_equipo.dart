@@ -3,6 +3,7 @@ import 'package:local_auth/local_auth.dart';
 import 'package:local_auth_android/local_auth_android.dart';
 import 'package:local_auth_darwin/local_auth_darwin.dart';
 
+import '../domain/resultado_marcacion.dart';
 import '../domain/servicios_marcacion.dart';
 
 /// Huella o rostro del teléfono (`BiometricPrompt` / `LAContext`). No se
@@ -41,16 +42,20 @@ class BiometriaEquipo implements ServicioBiometria {
         LocalAuthExceptionCode.noBiometricHardware ||
         LocalAuthExceptionCode.noBiometricsEnrolled ||
         LocalAuthExceptionCode.noCredentialsSet ||
-        LocalAuthExceptionCode.biometricHardwareTemporarilyUnavailable ||
         LocalAuthExceptionCode.deviceError => ResultadoBiometria.noDisponible,
-        // Cancelar, agotar el tiempo o bloquear el sensor a base de fallos
-        // no puede servir para marcar sin verificación.
+        LocalAuthExceptionCode.biometricHardwareTemporarilyUnavailable =>
+          ResultadoBiometria.temporalmenteIndisponible,
+        // Cancelar, agotar el tiempo, bloquear el sensor a base de fallos o
+        // tener otra verificación en curso no puede servir para marcar sin
+        // verificación.
         _ => ResultadoBiometria.cancelada,
       };
-    } on PlatformException {
+    } on MissingPluginException catch (e) {
+      throw FalloPreparacion(e);
+    } on PlatformException catch (e) {
+      // Así informa Pigeon de que falta la parte nativa del plugin.
+      if (e.code == 'channel-error') throw FalloPreparacion(e);
       return ResultadoBiometria.cancelada;
-    } on MissingPluginException {
-      return ResultadoBiometria.noDisponible;
     }
   }
 }

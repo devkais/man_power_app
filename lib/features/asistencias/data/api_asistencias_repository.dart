@@ -15,10 +15,9 @@ class ApiAsistenciasRepository implements AsistenciasRepository {
   static const _maxPaginas = 50;
 
   @override
-  Future<ReporteAsistencias> obtenerReporte(PeriodoAsistencia periodo) async =>
-      _leer(
-        await _api.get('/mis-asistencias', query: periodo.toQuery())
-            as Map<String, dynamic>,
+  Future<ReporteAsistencias> obtenerReporte(PeriodoAsistencia periodo) =>
+      _pedir(
+        () => _api.get('/mis-asistencias', query: periodo.toQuery()),
         ReporteAsistencias.fromJson,
       );
 
@@ -27,11 +26,11 @@ class ApiAsistenciasRepository implements AsistenciasRepository {
     PeriodoAsistencia periodo, {
     int page = 1,
     int limit = registrosPorPaginaHistorial,
-  }) async => _leer(
-    await _api.get(
+  }) => _pedir(
+    () => _api.get(
       '/mis-asistencias/marcaciones',
       query: {...periodo.toQuery(), 'page': '$page', 'limit': '$limit'},
-    ) as Map<String, dynamic>,
+    ),
     PaginaMarcaciones.fromJson,
   );
 
@@ -43,6 +42,7 @@ class ApiAsistenciasRepository implements AsistenciasRepository {
     );
     final paginas = [primera];
     final anunciadas = primera.totalPages;
+    Duration? esperaPedida;
     for (var n = 2; n <= anunciadas && n <= _maxPaginas; n++) {
       try {
         paginas.add(
@@ -55,7 +55,12 @@ class ApiAsistenciasRepository implements AsistenciasRepository {
       } on SessionChangedException {
         rethrow;
       } on AppException catch (e) {
-        if (e is ApiException && e.isUnauthorized) rethrow;
+        if (e is ApiException) {
+          if (e.isUnauthorized) rethrow;
+          if (e.statusCode == 429) {
+            esperaPedida = e.retryAfter ?? esperaSinIndicar;
+          }
+        }
         // Sin red, con error del servidor o ilegible: falta esa página y el
         // resultado queda incompleto.
         break;
@@ -65,19 +70,29 @@ class ApiAsistenciasRepository implements AsistenciasRepository {
       periodo,
       paginas,
       paginasAnunciadas: anunciadas,
+      esperaPedida: esperaPedida,
     );
   }
 
-  /// Un formato inesperado en la respuesta (p. ej. una hora ilegible) es un
-  /// error controlado, no una excepción de programación.
-  T _leer<T>(Map<String, dynamic> json, T Function(Map<String, dynamic>) f) {
+  /// Pide y convierte. Una respuesta que no es JSON o que no tiene la forma
+  /// esperada es un error controlado; los demás errores de la petición salen
+  /// intactos.
+  static Future<T> _pedir<T>(
+    Future<dynamic> Function() peticion,
+    T Function(Map<String, dynamic>) leer,
+  ) async {
+    const ilegible = AppException('No pudimos cargar tus asistencias.');
+    final dynamic json;
     try {
-      return f(json);
-    } on FormatException {
-      throw const AppException(
-        'ManPower envió datos de asistencia con un formato que la app no '
-        'entiende. Intenta de nuevo más tarde.',
-      );
+      json = await peticion();
+    } on UnreadableResponseException {
+      throw ilegible;
+    }
+    try {
+      return leer(json as Map<String, dynamic>);
+    } on Object {
+      // `leer` solo interpreta la respuesta: cualquier fallo es de su forma.
+      throw ilegible;
     }
   }
 }

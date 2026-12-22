@@ -70,7 +70,8 @@ funcionalidades. Léelo antes de implementar algo nuevo.
 - El celular (`installationId`), la sesión (`sesionId`) y el `accessToken` son
   identidades distintas: renovar el token conserva la sesión y cerrarla
   conserva la identidad del celular.
-- Colores, tipografía, espaciados y componentes salen del sistema de diseño.
+- Colores, tipografía, espaciados y componentes salen del sistema de diseño,
+  y toda pantalla sigue sus [seis reglas](#7-sistema-de-diseño).
 - Las [reglas permanentes](#54-reglas-permanentes) de sesión, hora, marcación
   y privacidad valen para todo cambio.
 
@@ -97,7 +98,7 @@ e informa qué cambiaste, qué comprobaste y qué quedó sin comprobar.
 | `auth` | Login con el celular registrado (pendiente, bloqueado, intentos), restaurar (`/auth/me`) y renovar la sesión, y salir |
 | `inicio` | Resumen: jornada de hoy, vacaciones y asistencias recientes |
 | `asistencias` | Resumen del mes, jornadas por tramos y marcaciones del reloj y del celular, con su estado y la jornada de hoy en vivo |
-| `marcacion_movil` | Marcar la asistencia desde el celular: ubicación y sucursal más cercana, huella o rostro y resultado ([6.8](#68-marcación-móvil-reglas-del-dominio)). Se abre desde Inicio, Asistencias y los recordatorios de jornada |
+| `marcacion_movil` | Hoja para marcar la asistencia desde el celular: ubicación y sucursal más cercana, huella o rostro y resultado ([6.8](#68-marcación-móvil-reglas-del-dominio)). Se abre desde Inicio, Asistencias y los recordatorios de jornada |
 | `vacaciones` | Saldo, solicitudes, detalle, solicitar, editar, reprogramar y anular |
 | `perfil` | Datos del empleado, apariencia, recordatorios, mascota y cuenta |
 | `avisos` | Bandeja de avisos y mascota flotante |
@@ -266,7 +267,7 @@ obligación.
 |---|:---:|:---:|:---:|---|
 | `auth` | ✅ | ✅ | ✅ | |
 | `asistencias` | ✅ | ✅ | ✅ | API pública en [`public/`](lib/features/asistencias/public/): modelos de jornada y marcas, `FuenteMarca`/`EstadoMarca`, `JornadaEnVivo`, `RegistrosPeriodo` y los providers de consulta (ver [6.7](#67-asistencias-marcas-mixtas-y-jornada-en-vivo)) |
-| `marcacion_movil` | ✅ | ✅ | ✅ | Usa las API públicas de `asistencias` y `auth`. Nadie depende de él: Inicio y Asistencias abren «Marcar» con una acción que les inyecta el router |
+| `marcacion_movil` | ✅ | ✅ | ✅ | Usa las API públicas de `asistencias` y `auth`. Nadie depende de él: Inicio y Asistencias abren la hoja Marcar con una acción que les inyecta el router |
 | `vacaciones` | ✅ | ✅ | ✅ | API pública en [`public/`](lib/features/vacaciones/public/) |
 | `perfil` | ✅ | ✅ | ✅ | Preferencias locales |
 | `actualizacion` | ✅ | ✅ | ✅ | Contratos `PlataformaActualizacion` y `ReleasesRepository` en `domain/`; implementaciones `CanalActualizacion` y `GithubReleasesRepository` en `data/` |
@@ -282,7 +283,7 @@ main.dart ──► SharedPreferences + AppInfo ──► ProviderScope(override
 SplashPage (restaura el token guardado y lo valida con /auth/me;
             MainShell lo renueva con /auth/refresh)
     │
-    ├── sin sesión ──► LoginPage
+    ├── sin sesión o restauración bloqueada ──► LoginPage
     ├── sin red / 5xx ──► Splash con «Reintentar» (el token se conserva)
     └── con sesión ──► MainShell (pestañas) ──► Inicio
 ```
@@ -302,7 +303,7 @@ SplashPage (restaura el token guardado y lo valida con /auth/me;
   la sesión (renovación, recordatorios, avisos de vacaciones y de
   actualización), busca una versión nueva y entrega al coordinador de
   renovación cada cambio del ciclo de vida. A una cuenta sin empleado
-  vinculado le muestra un aviso fijo.
+  vinculado le muestra un aviso fijo, el único, y le oculta «Solicitar».
 
 ---
 
@@ -390,8 +391,9 @@ final solicitudesViewModelProvider =
 ```
 
 Un módulo puede tener varios ViewModels: uno por flujo visual con
-responsabilidad propia (por ejemplo, la lista de vacaciones y el formulario
-de solicitud). No se crea un ViewModel por widget ni uno vacío que solo
+responsabilidad propia (por ejemplo, la lista de vacaciones, el formulario de
+solicitud y la anulación,
+[`anulacion_solicitud_view_model.dart`](lib/features/vacaciones/presentation/anulacion_solicitud_view_model.dart)). No se crea un ViewModel por widget ni uno vacío que solo
 reenvía un provider.
 
 **Ejemplo real:** el formulario de solicitud de vacaciones.
@@ -399,7 +401,7 @@ reenvía un provider.
 | Pieza | Archivo | Qué hace |
 |---|---|---|
 | Reglas | [`borrador_solicitud.dart`](lib/features/vacaciones/domain/borrador_solicitud.dart) | Fechas, días hábiles, jornada, saldo proyectado y cómo reconocer una escritura incierta en el historial |
-| ViewModel | [`solicitud_vacaciones_view_model.dart`](lib/features/vacaciones/presentation/solicitud_vacaciones_view_model.dart) | Borrador, envío con estado `sealed` (`SinEnviar`, `Enviando`, `EnvioRechazado`, `PorConfirmar`, `Confirmada`), envíos dobles, comprobación del historial y bloqueos |
+| ViewModel | [`solicitud_vacaciones_view_model.dart`](lib/features/vacaciones/presentation/solicitud_vacaciones_view_model.dart) | Borrador, envío con estado `sealed` (`SinEnviar`, `Enviando`, `EnvioRechazado`, `PorConfirmar`, `Confirmada`), envíos dobles, bloqueos y la escritura sin resultado, que se busca en el historial antes de repetirla |
 | View | [`solicitar_vacaciones_sheet.dart`](lib/features/vacaciones/presentation/solicitar_vacaciones_sheet.dart) | Texto del motivo y su validación visual, selectores de fecha, mensajes y cierre de la hoja |
 
 Es un `Notifier.autoDispose.family` con el modo y la solicitud original como
@@ -519,9 +521,9 @@ importan directamente hasta que necesiten su propio `public/`.
 `auth/public/` expone `Usuario`, `RolUsuario`, `PermisoVacaciones` y
 `MotivoCierreSesion` (`domain.dart`); `authViewModelProvider`,
 `usuarioActualProvider`, `motivoCierreSesionProvider`,
-`manejadorErroresSesionProvider` y `renovacionSesionSyncProvider`
-(`providers.dart`); y `LoginPage`, `SplashPage` y `AvisoSinEmpleado`
-(`ui.dart`). El token almacenado, la contraseña, el repositorio
+`manejadorErroresSesionProvider`, `esperarRenovacionProvider` y
+`renovacionSesionSyncProvider` (`providers.dart`); y `LoginPage`, `SplashPage`
+y `AvisoSinEmpleado` (`ui.dart`). El token almacenado, la contraseña, el repositorio
 concreto y el estado del formulario no se exponen.
 
 ### 5.2. Niveles de las reglas
@@ -687,7 +689,7 @@ transversal o infraestructura, es un `Controller` (en `core/`, siempre
   | `iniciar` (login) | Nueva, aunque entre el mismo usuario | Se guarda |
   | `restaurar` (arranque) | Nueva (sesión restaurada) | Se recupera del almacenamiento |
   | `renovar` | **Se conserva** | Se sustituye |
-  | `expirar` / `cerrar` | Finaliza | Se borra |
+  | `expirar` / `cerrar` | Finaliza | Se borra (ver «Restauración bloqueada») |
   | `suspender` | Finaliza solo en memoria | Se conserva guardado (restauración sin red o con 5xx) |
 
   Toda lectura, escritura y borrado del almacenamiento pasa por una única
@@ -699,6 +701,19 @@ transversal o infraestructura, es un `Controller` (en `core/`, siempre
   se agrupan en una; al finalizar la sesión, quien esperaba su renovación
   sigue al instante (y recibe `SessionChangedException`) sin esperar al
   servidor, y una sesión nueva nunca se une a la renovación de la anterior.
+- **Restauración bloqueada.** El logout del servidor no revoca el token, así
+  que un borrado fallido no puede dejar la sesión cerrada lista para volver.
+  Al finalizar se activa una señal persistente
+  ([`SessionRestoreLock`](lib/core/storage/session_restore_lock.dart), en
+  `SharedPreferences`, sin token ni datos de la persona), se borra el token y,
+  si se logró, se retira la señal. Con ella activa, `restaurar` no devuelve
+  sesión y completa el borrado pendiente. `iniciar` la retira solo después de
+  guardar el token nuevo; `suspender` y `renovar` no la tocan.
+  **Límite:** si fallan a la vez la señal y el borrado no hay garantía
+  duradera: `cerrar` devuelve `false`, el logout lo reintenta una vez más
+  (`completarCierre`) y, si sigue sin poder, el login lo avisa
+  (`MotivoCierreSesion.sesionSinBorrar`). Tampoco la hay si en iOS se reinstala
+  la app con el borrado pendiente: Keychain sobrevive y la señal no.
 - **Restauración sin red.** Si `/auth/me` falla por red, 5xx o una respuesta
   inesperada al arrancar, la sesión se `suspende` (el token guardado se
   conserva), `authViewModelProvider` queda en error y el splash ofrece
@@ -712,14 +727,18 @@ transversal o infraestructura, es un `Controller` (en `core/`, siempre
   `ErrorDeConexion`, `ErrorDeEquipo`, `LoginCompletado`); quién está dentro
   sigue siendo solo de `AuthViewModel`. Un intento en curso ignora otra
   pulsación. La contraseña llega como argumento y no se guarda: está en el
-  controlador de texto de `LoginPage`, que se limpia con «Cambiar de usuario»,
-  si el celular está bloqueado y al salir. «Cambiar de usuario» también
+  controlador de texto de `LoginPage`, que se limpia con «Cambiar cuenta»,
+  si el celular está bloqueado y al salir. «Cambiar cuenta» también
   **cancela** el intento en curso (`cancelarIngreso`): su respuesta tardía no
-  autentica y, si el token alcanzó a guardarse, se borra. El reintento tras la aprobación es **solo manual** (sin sondeo:
-  el contrato limita los intentos).
+  autentica y, si el token alcanzó a guardarse, se borra. El reintento tras la
+  aprobación es **solo manual** (sin sondeo: el contrato limita los intentos).
 - **Renovación.** `AuthViewModel.renovarSesion` llama a `POST /auth/refresh`
   dentro de `renovar`, sustituye el token y publica usuario y permisos (si no
-  cambiaron no notifica). La decide un único coordinador,
+  cambiaron no notifica) **en el mismo instante**, antes de soltar a quien
+  espera: un envío que valida permisos espera con `esperarRenovacionProvider`
+  (`null` si no hay ninguna en curso) y lee ya los nuevos. Los módulos
+  esperan solo así, sin mirar `renovacionEnCurso`. Cuándo renovar lo decide un
+  único coordinador,
   [`renovacionSesionSyncProvider`](lib/features/auth/presentation/renovacion_sesion_sync.dart):
   una vez al restaurar la sesión y tras cada regreso efectivo desde segundo
   plano (`hidden`/`paused` → `resumed`; `inactive` → `resumed` no cuenta),
@@ -779,7 +798,7 @@ contenedor raíz con
 |---|---|
 | Sin conexión (`NetworkException`) | Hasta 2 (1 s y 2 s) |
 | HTTP 5xx | Hasta 2 (1 s y 2 s) |
-| HTTP 429 | 1, solo si `Retry-After` es de 30 s o menos |
+| HTTP 429 | 1, solo si `Retry-After` es de 30 s o menos; sale un segundo después de esa espera |
 | HTTP 401 y demás errores | Ninguno |
 
 - El contenedor raíz mantiene una política explícita; los contenedores hijos
@@ -792,16 +811,17 @@ contenedor raíz con
   existen en esta política de lecturas. La única excepción es un 401 de un
   token que una renovación sustituyó durante el viaje (misma sesión): el
   servidor no ejecutó nada y la petición se repite **una vez** con el token
-  nuevo (ver [API, sesión y errores](#9-api-sesión-y-errores)). Los tiempos y límites están cubiertos
+  nuevo, también una escritura; si entretanto perdió el permiso, la rechaza
+  ManPower (ver [API, sesión y errores](#9-api-sesión-y-errores)). Los tiempos y límites están cubiertos
   por `test/core/network/api_client_test.dart`.
 - **Excepción contractual de la marcación:** si el desafío venció
   (`NONCE_USADO_O_VENCIDO`), `RegistrarMarcacion` pide otro y envía **una vez**
-  más (ver [6.8](#68-marcación-móvil-reglas-del-dominio)). Una respuesta
-  perdida nunca se reenvía.
+  más (ver [6.8](#68-marcación-móvil-reglas-del-dominio)).
 - **Las escrituras** (crear, editar, anular, marcar) son acciones explícitas del
   ViewModel: no se ponen dentro de un provider que se recalcule y no se
   reintentan solas. Si se pierde la respuesta, el ViewModel comprueba el
-  resultado antes de permitir un reenvío.
+  resultado antes de permitir un reenvío. Esa comprobación es una sola
+  consulta, sin reintentos automáticos: se repite cuando la persona lo pide.
 
 ### 6.4. Formularios
 
@@ -809,8 +829,21 @@ contenedor raíz con
   recuperables.
 - Evitar envíos dobles.
 - Validaciones visuales en la View; reglas de negocio en el dominio.
-- Distinguir una operación **rechazada** (error del servidor) de una de
-  **resultado desconocido** (se perdió la respuesta).
+- Distinguir una operación **rechazada** (400, 401, 403, 404, 409, 429) de una
+  de **resultado desconocido**: sin red, 408, 5xx o una respuesta que no se
+  entiende. La clasifica el repositorio con una excepción de su dominio
+  (`EscrituraSinConfirmar` en Vacaciones); el ViewModel solo decide el estado.
+- Ningún camino deja el formulario ocupado para siempre, tampoco un historial
+  ilegible: siempre se puede volver a comprobar.
+- Bloquear el segundo toque **antes** de cualquier espera. Si hay una
+  renovación de sesión en curso, esperarla (`esperarRenovacionProvider`),
+  comprobar que la sesión sea la misma y validar entonces permisos y fechas.
+- Tras un resultado desconocido no se repite ninguna escritura sin consultar
+  antes el historial, aunque un reenvío fuera rechazado; si no se puede leer,
+  no se escribe. Lo decide el ViewModel, no la View. Quien puede crear, editar
+  o reprogramar pero no ver su historial puede reenviar si acepta que quizá ya
+  esté registrada.
+- El texto escrito (el motivo) vive en la hoja y se conserva en todos los casos.
 - Comprobar permisos antes de mostrar acciones; el servidor tiene la última
   palabra.
 - Flujos complejos: estado `sealed` en el ViewModel (inicial → enviando →
@@ -925,15 +958,18 @@ El historial mezcla marcas del reloj biométrico y del celular. Reglas que
   `PENDIENTE` "En revisión", `APROBADA` "Aprobada por RRHH", `RECHAZADA`
   "Rechazada"; uno nuevo se muestra tal cual llega. Las pendientes y las
   rechazadas **siguen visibles** en el historial, con su sucursal y sus motivos
-  legibles (`textoMotivoMarca`).
+  legibles (`textoMotivoMarca`), que se despliegan al tocar la fila
+  (`MarcaFila`).
+- **El reloj físico no se nombra en pantalla.** Una marca biométrica se
+  distingue por su icono y dice "En la empresa"; el nombre del equipo queda en
+  `Marcacion.dispositivo`.
 - **`dispositivoVinculado` solo dice si hay reloj asociado.** Un empleado sin
   reloj puede tener marcas del celular: ningún texto ni cálculo lo interpreta
   como "sin marcaciones".
 - **`marcasPendientes`** es el contador del **periodo** consultado (la
-  pantalla muestra "Marcas en revisión"); no es el de hoy. En el contrato
+  pantalla muestra "1 en revisión", solo si hay); no es el de hoy. En el contrato
   original no llega (`null`).
-- **Contrato original vigente:** lo que el nuevo no menciona sigue
-  aceptándose. `ResumenAsistencias` conserva `empleadoId`, `nombre`,
+- **Contrato original vigente:** `ResumenAsistencias` conserva `empleadoId`, `nombre`,
   `apellido` y `ci` como opcionales.
 - **Instantes:** `Marcacion.instante` conserva el UTC con milisegundos; `fecha`
   es la hora de pared de Bolivia, solo para mostrar. Un instante sin zona
@@ -946,8 +982,17 @@ es el resultado inmutable que leen Inicio, el detalle de la jornada y Perfil
 | Situación | `origen` | Qué se muestra |
 |---|---|---|
 | ManPower entrega tramos con alguna marca | `oficial` | Minutos de los tramos. Solo el tramo abierto cuenta en vivo con la hora de negocio y se identifica como provisional |
-| Sin tramos con marcas y registros completos | `estimacion` | Suma local con las marcas candidatas ("estimadas", con una nota que lo explica) |
+| Sin tramos con marcas y registros completos | `estimacion` | Suma local con las marcas candidatas ("estimadas"; la explicación, para lectores de pantalla) |
 | Sin tramos y faltan registros o no se leyeron, o no se pudo leer el reporte | `insuficiente` | "—": ni una cifra ni "Sin marcar" (`estado` es `null`) |
+
+**Solo lo de hoy cuenta como hoy.** Riverpod conserva el valor anterior de un
+provider mientras recarga o si falla. `jornadaHoyProvider` y
+`registrosHoyProvider` leen por eso una consulta propia de cada día
+(`jornadaDelDiaProvider(dia)`, `registrosPeriodoProvider`): al cambiar el día
+empiezan vacíos y las pantallas pueden usar `.value` sin comprobar la fecha.
+Una recarga fallida del mismo día conserva la jornada ya leída e Inicio avisa
+que no se pudo actualizar (`sinActualizar`). Los tramos de días anteriores
+(`tramosReferenciaProvider`) son solo referencia del horario.
 
 Candidatas para estimar: reloj y celular `VALIDA` o `APROBADA`. **Nunca**
 `PENDIENTE`, `RECHAZADA`, de estado o fuente desconocidos ni `MANUAL`. Una
@@ -962,6 +1007,22 @@ minutos después. Se toma la más temprana al entrar y la más tardía al salir;
 el historial sigue mostrando todas. El tramo abierto cuenta sin tope hasta que
 llegue su salida, siempre identificado como provisional.
 
+**Resoluciones de RRHH.** No hay aviso push: se ven al recargar. Al volver a la
+pestaña Asistencias (la página detecta que se muestra por `TickerMode`),
+`actualizarAlMostrarProvider` recarga las consultas de asistencia en uso si la
+última correcta del periodo tiene 60 s o más, o si falló; si lo visible está al
+día, solo repite las que fallaron o llegaron incompletas. No repite una consulta
+en curso, no renueva la sesión y conserva mes, vista y página. Volver del
+segundo plano lo sigue cubriendo `renovacionSesionSyncProvider`, siempre. La
+antigüedad y la espera de un 429 viven solo en
+[`FrescuraConsultas`](lib/features/asistencias/presentation/frescura_providers.dart)
+(una por sesión): mientras dure el `Retry-After` (60 s si no llega) ninguna
+recarga, tampoco la manual, sale a la red y se conserva lo último: el error o
+los registros parciales. Esa espera se mide con `deviceNowUtc()`, para que un
+ajuste de la hora de negocio no la cambie. Una
+recarga fallida deja en pantalla lo ya leído del mismo periodo, con un aviso
+corto.
+
 **Consulta de registros.** Un día o periodo corto se pide con `limit=100` y,
 si `totalPages > 1`, se descargan las demás páginas
 ([`RegistrosPeriodo`](lib/features/asistencias/domain/registros_periodo.dart),
@@ -969,7 +1030,9 @@ si `totalPages > 1`, se descargan las demás páginas
 repitan el mismo total, pertenezcan al periodo y no traigan marcas ya recibidas
 en otra página. Si algo falta o se contradice, el resultado queda incompleto
 (`completo == false`, con lo que sí llegó) y el cálculo no se presenta como
-completo; quien busque una marca no debe concluir que no existe. Falla con
+completo; quien busque una marca no debe concluir que no existe. Tampoco
+cuenta como fresco y, si faltó una página por un 429, lleva la espera pedida
+(`esperaPedida`). Falla con
 error si no llega la primera página o si terminó la sesión. El historial
 mensual sigue paginado de 30 en 30 y su página la lleva
 `MarcacionesMesViewModel`. El `limit` forma parte de la identidad de la
@@ -986,7 +1049,7 @@ como contratos, que implementa
 |---|---|---|
 | `ApiMarcacionRepository` | `MarcacionRepository` | Traduce `ApiException` con `ErrorMarcacion.desdeRespuesta`; sin red, `SinRespuestaConcluyente.sinRed()`; un `201` ilegible es incierto. Entrega `horaServidor` y lo que tardó el contexto (cronómetro y hora del teléfono, para descartar una suspensión a mitad) a quien sincroniza el reloj |
 | `UbicacionEquipo` | `ServicioUbicacion` | Canal `kais/ubicacion`. `estadoPermiso()` consulta sin preguntar; solo `pedirPermiso()` abre el diálogo del sistema. El GPS se enciende solo mientras se observa u obtiene. `obtenerPosicion()` descarta lecturas de más de 10 s, espera hasta 4 s a mejorar de 20 m y termina a los 15 s. `abrirAjustes(causa)` |
-| `BiometriaEquipo` | `ServicioBiometria` | Solo huella o rostro (sin PIN). Sin sensor o sin registro: `noDisponible`; cancelar, agotar el tiempo o bloquear el sensor: `cancelada`. No consulta antes los registrados: iOS responde «ninguno» también con el sensor bloqueado |
+| `BiometriaEquipo` | `ServicioBiometria` | Solo huella o rostro (sin PIN). Sin sensor, sin registro o con error del dispositivo: `noDisponible`; sensor ocupado: `temporalmenteIndisponible`; cancelar, agotar el tiempo, bloquear el sensor u otra verificación en curso: `cancelada`. Sin la parte nativa del plugin lanza `FalloPreparacion`. No consulta antes los registrados: iOS responde «ninguno» también con el sensor bloqueado |
 | `SeguridadEquipo` | `ServicioFirma`, `ServicioIntegridad` | Usa la identidad registrada en el login y **nunca** la crea ni la regenera: llave o id perdidos → `IdentidadPerdida`, que avisa que el siguiente login registra **otro celular** y RRHH debe aprobarlo. `FirmaInvalida` es solo la del servidor. La integridad pasa por `DeviceIntegrity` y sus fallos no impiden marcar |
 
 Permisos de ubicación: las lecturas (`observar()`, `obtenerPosicion()`) nunca
@@ -1021,6 +1084,8 @@ descarta. No se registran coordenadas, firmas ni tokens.
 - **Biometría e integridad:** cancelar la huella o el rostro detiene la marca;
   si el teléfono no los tiene, se envía declarando `NINGUNA`. Un fallo de la
   integridad se envía sin token. En ambos casos el servidor la deja en revisión.
+  Con el sensor ocupado (`BiometriaOcupada`) o un fallo técnico del plugin no se
+  envía nada y se puede volver a pulsar «Marcar asistencia».
 - **Sin respuesta** (red, tiempo agotado, 408, 5xx o respuesta ilegible):
   **nunca se reenvía**. Queda un `IntentoMarcacion` en memoria, sin coordenadas,
   firma, token ni desafío. Su intervalo está en la hora del servidor:
@@ -1028,50 +1093,69 @@ descarta. No se registran coordenadas, firmas ni tokens.
 - **Comprobación** (`ComprobarMarcacion`): busca una marca del celular nueva en
   el contexto y, si hace falta (última del reloj o cambio de día), en los
   registros de los días del intento, nunca futuros. El historial no trae el id
-  de la marca: con varias candidatas o registros incompletos el resultado sigue
-  incierto; una marca anterior que cambió de estado no se atribuye al intento.
+  de la marca: con varias candidatas el resultado sigue incierto; con registros
+  incompletos no se concluye nada (`HistorialIncompleto`). Una marca anterior
+  que cambió de estado no se atribuye al intento.
 - Si cambia la sesión, los resultados se descartan.
 
-#### Pantalla Marcar
+#### Hoja Marcar
 
-[`presentation/`](lib/features/marcacion_movil/presentation/) separa lo que
-dura la pantalla de lo que dura la sesión:
+[`presentation/`](lib/features/marcacion_movil/presentation/) es una
+hoja inferior ([`marcar_asistencia_sheet.dart`](lib/features/marcacion_movil/presentation/marcar_asistencia_sheet.dart),
+abierta por la ruta `/marcar`) y separa lo que dura la hoja de lo que dura la
+sesión:
 
 | Pieza | Vive | Qué hace |
 |---|---|---|
-| `MarcacionViewModel` (`autoDispose`) | Con la pantalla | Contexto, explicación y permiso, posición en vivo. Al salir o pasar a segundo plano apaga el GPS y sus temporizadores |
-| `EnvioMarcacionViewModel` | Con la sesión | Estado `sealed` del envío (`SinEnviar`, `Preparando`, `VerificandoBiometria`, `Enviando`, `PorConfirmar`, `Comprobando`, `Registrada`, `EnvioFallido`). Cerrar la pantalla no lo interrumpe; cerrar sesión lo borra |
+| `MarcacionViewModel` (`autoDispose`) | Con la hoja | Contexto, explicación y permiso, posición en vivo. Al salir o pasar a segundo plano apaga el GPS y sus temporizadores |
+| `EnvioMarcacionViewModel` | Con la sesión | Estado `sealed` del envío (`SinEnviar`, `Preparando`, `VerificandoBiometria`, `Enviando`, `PorConfirmar`, `Comprobando`, `Registrada`, `EnvioFallido`). Cerrar la hoja no lo interrumpe; cerrar sesión lo borra |
 
 - El envío se bloquea desde la primera pulsación. Con una respuesta perdida se
   comprueba solo una vez; si queda incierto o falla, no se puede volver a
   marcar: se ofrece comprobar de nuevo y ver los registros.
-- **Salida de un intento incierto** (varias marcas posibles, una de origen
-  desconocido o registros incompletos): nunca es automática. «Mi marca no
+- **Salida de un intento incierto** (varias marcas posibles o una de origen
+  desconocido): nunca es automática. «Mi marca no
   aparece» sale solo si el servidor respondió y sigue sin aclararse, el
-  empleado abrió sus registros y pasaron 2 minutos
+  empleado vio sus registros y pasaron 2 minutos
   (`PorConfirmar.esperaDescarte`). Pide confirmación, comprueba una vez más y,
   si sigue incierto, solo desbloquea el botón: hay que volver a pulsarlo. Una
-  comprobación fallida no la habilita.
+  comprobación fallida o con registros incompletos la retira, también la final;
+  vuelve cuando otra responda completa y siga sin aclararse.
+- **«Ver mis registros»** se despliega dentro de la hoja con los del celular (y
+  los de fuente desconocida) de los días del intento
+  (`ComprobarMarcacion.periodoDe`: dos si cruza la medianoche), recién pedidos
+  al servidor y sin tocar el mes ni la pestaña de Asistencias. Solo cuentan como
+  vistos cuando el historial **completo** se dibujó; con error o información
+  incompleta no se puede descartar.
+- **Un estado, un mensaje.** Orden fijo: hora, sucursal, horario, última marca y
+  el botón, que cambia con lo que falta («Permitir ubicación», «Abrir
+  Ajustes»…). El resultado sustituye todo eso por el `mensaje` de ManPower tal
+  cual; si llega vacío o la marca se recuperó del historial, hora y estado. La
+  última marca es de cualquier origen y nunca nombra el reloj.
+- **Visto = pintado.** Un resultado cuenta como visto solo si la hoja lo dibujó
+  abierta del todo, sin estar cerrándose y con la app en primer plano; uno que
+  llega mientras se cierra se muestra al reabrir.
 - Un resultado ya mostrado se retira al volver a entrar o al volver a la app
   («Marca registrada» de ayer no puede parecer la de hoy); uno que llegó con la
   app oculta se muestra al volver, y lo que está por confirmar nunca se retira.
-  Con la pantalla abierta a medianoche, el contexto se pide de nuevo.
+  Con la hoja abierta a medianoche, el contexto se pide de nuevo.
 - Un error antes de enviar (sin red en el contexto o el desafío, biometría,
   firma) nunca es «por confirmar».
 - Tras un `201` (válida, en revisión o rechazada) se recargan el contexto y las
   consultas de asistencia en uso.
-- El diálogo del permiso de ubicación solo sale al pulsar «Permitir», después
-  de explicar para qué: cada vez que se abre la pantalla o se vuelve a la app
+- El diálogo del permiso de ubicación solo sale al pulsar «Permitir ubicación»,
+  después de explicar para qué: cada vez que se abre la hoja o se vuelve a la app
   se consulta el permiso sin preguntar y, si falta, se muestra la explicación.
 - Una primera posición dudosa espera 4 s a mejorar antes de mostrarse y activar
   el botón. Las posiciones (una por segundo) solo reconstruyen su sección y el
   botón.
-- El reloj avanza cada segundo solo dentro de su widget y mientras se ve; dice
-  «Hora oficial de Bolivia» solo con el reloj sincronizado (`horaServidor` del
-  contexto entra como `ServerTimeSource.context`).
+- El reloj avanza cada segundo solo dentro de su widget y mientras se ve; sin
+  el reloj sincronizado dice «Hora provisional» (`horaServidor` del contexto
+  entra como `ServerTimeSource.context`).
 - El botón solo orienta: se desactiva fuera de la geocerca, sin posición, con
   la marcación deshabilitada o sin sucursales. Una cuenta sin empleado
-  vinculado ve un aviso y no hace ninguna petición.
+  vinculado ve un aviso y no hace ninguna petición; Inicio y Asistencias no le
+  ofrecen marcar. Con la marcación deshabilitada por RRHH el botón sí sigue.
 
 ---
 
@@ -1103,14 +1187,41 @@ local; si se repite, pasa a los tokens.
 | Botón principal, enlace, botón circular | `PrimaryButton`, `LinkButton`, `CircleIconButton` |
 | Aviso sobre el celular en el login | `AvisoEquipo` (`EquipoPendienteView`, `EquipoBloqueadoView`, en `auth/presentation/widgets/`) |
 | Listas agrupadas y filas | `GroupedList`, `GroupedRow`, `GroupedTile`, `GroupedTextField` |
-| Hoja modal | `showAppBottomSheet`, `BottomSheetLayout` |
+| Hoja modal | `showAppBottomSheet`, `BottomSheetLayout`; `BottomSheetPage` si la hoja es una ruta |
 | Confirmación | `showConfirmDialog` |
 | Selector de fecha | `showAdaptiveDatePicker` (rueda en iOS, calendario en Android) |
 | Carga, error y reintento | `AsyncValueView`, `ErrorMessage` |
+| Pestaña de una cuenta sin empleado vinculado | `PaginaSinEmpleado` |
 | Superficie de vidrio y página | `GlassSurface`, `PageScaffold`, `PageScrollView` |
 | Paso en curso de una marca (sin giro con movimiento reducido) | `IndicadorProgreso` (`marcacion_movil/presentation/widgets/`) |
 | Encabezados y textos | `SectionHeader`, `CaptionText`, `StatValue` |
 | Otros | `SegmentedControl`, `StatusLabel`, `FeedbackBanner`, `InfoChipGrid`, `AppToggle`, `TapScale`, `ThemeToggle`, `AppLogo` |
+
+**Qué patrón usar**
+
+| Necesidad | Patrón de KAIS |
+|---|---|
+| Pantalla principal | `PageScaffold` con `PageScrollView`: cifras primero, detalle bajo demanda |
+| Acción principal | `PrimaryButton` debajo de los datos (compacto dentro de un resumen) |
+| Operación breve | Hoja inferior; si se abre por enlace o recordatorio, ruta con `BottomSheetPage` |
+| Acción secundaria | `LinkButton`; `TextButton` centrado en el acceso |
+| Estado de un registro | `StatusLabel` |
+| Advertencia o error de una operación | `FeedbackBanner` |
+| Mensaje de ManPower | Tal cual y una sola vez por operación |
+| Confirmar una decisión sin datos que escribir | `showConfirmDialog` |
+
+**Seis reglas**
+
+1. Primero los datos principales; el resumen de Vacaciones es la referencia.
+2. La acción principal va debajo de la información a la que se refiere.
+3. Las operaciones breves se abren en una hoja y conservan la pantalla de origen.
+4. Textos breves y sin repetir: un título y una frase. La explicación que solo
+   ayuda al lector de pantalla va en `Semantics`.
+5. Nunca se recortan las advertencias, los resultados inciertos ni la
+   diferencia entre pendiente y rechazado.
+6. Se comprueba en claro y oscuro, pantallas pequeñas y grandes, texto
+   ampliado, lector de pantalla, movimiento reducido, carga, vacío y error, en
+   Android e iOS.
 
 **Transición de tema líquida** ([`lib/core/theme/transition/`](lib/core/theme/transition/)):
 al cambiar de tema, el nuevo se derrama desde el interruptor como una mancha
@@ -1130,10 +1241,6 @@ rota a mitad de la animación y cambia a un fundido si el sistema tiene
 activado "reducir movimiento". `LiquidBlob` genera solo la silueta y se puede
 reutilizar.
 
-**Toda pantalla nueva contempla:** tema claro y oscuro, pantallas pequeñas y
-grandes, texto ampliado, lector de pantalla, reducir movimiento, estados de
-carga, vacío y error, y el comportamiento de Android e iOS.
-
 ---
 
 ## 8. Navegación y plataformas
@@ -1150,11 +1257,14 @@ carga, vacío y error, y el comportamiento de Android e iOS.
   recibe la acción por constructor desde `app_destinations.dart` (por
   ejemplo `InicioPage(verAsistencias: …)`).
 - Guardas de sesión en [`app_router.dart`](lib/app/router/app_router.dart).
-- `/marcar` es una ruta secundaria y protegida, sobre la barra: se abre con
-  `push` desde Inicio y Asistencias y «atrás» vuelve a la pestaña de origen.
-  El shell queda montado debajo, porque en él viven los coordinadores de la
-  sesión (la renovación al volver a primer plano). Abierta por enlace directo
-  (`go`), el router la rehace como Inicio con `/marcar` encima.
+- `/marcar` es una ruta protegida que **es** una hoja inferior
+  ([`BottomSheetPage`](lib/core/widgets/app_bottom_sheet.dart), con el aspecto
+  de `showAppBottomSheet`): se abre con `abrirMarcar()` (`push`, sin apilar
+  otra) desde Inicio y Asistencias, y al cerrarla (X, gesto, barrera o «atrás»)
+  se sigue en la pestaña de origen. El shell queda montado debajo, porque en él
+  viven los coordinadores de la sesión (la renovación al volver a primer plano).
+  Abierta por enlace directo (`go`), el router la rehace como Inicio con
+  `/marcar` encima.
 - Al pulsar un recordatorio de jornada se abre `/marcar` (ver
   [10.1](#101-notificaciones-del-teléfono)).
 
@@ -1167,7 +1277,8 @@ carga, vacío y error, y el comportamiento de Android e iOS.
 | iOS 26 o superior | Barra nativa Liquid Glass ([`packages/native_glass_navbar`](packages/native_glass_navbar/README_KAIS.md)) |
 
 - **"Solicitar"** (el botón central) no es una pestaña: abre la hoja de
-  solicitud de vacaciones. Se inserta en la mitad de las pestañas.
+  solicitud de vacaciones. Se inserta en la mitad de las pestañas. No aparece
+  sin empleado vinculado (la barra nativa queda con 4 posiciones).
 - En la barra nativa, "Solicitar" ocupa una posición. Con las 4 pestañas
   actuales, la barra nativa ya usa sus **5 posiciones**, el máximo del
   paquete. Ver [Agregar una pestaña](#125-agregar-una-pestaña).
@@ -1324,10 +1435,10 @@ El contrato nuevo es una adición al original: lo que no menciona sigue vigente.
 
   | Respuesta | Qué se ve |
   |---|---|
-  | 403 `EQUIPO_PENDIENTE` | «Tu celular está pendiente», con «Ya me aprobaron, entrar» y «Cambiar de usuario» |
-  | 403 / 401 `EQUIPO_BLOQUEADO` | «Celular no habilitado» |
+  | 403 `EQUIPO_PENDIENTE` | «Celular pendiente», con «Reintentar acceso» y «Cambiar cuenta» |
+  | 403 / 401 `EQUIPO_BLOQUEADO` | «Celular bloqueado», con «Cambiar cuenta»; con la sesión abierta, el motivo en el formulario |
   | 401 / 400 | Mensaje del servidor en el formulario |
-  | 400 con `fieldErrors` de un dato del celular | «El servidor no aceptó los datos de este celular…» |
+  | 400 con `fieldErrors` de un dato del celular | «No se aceptaron los datos de este celular…» |
   | 429 | Mensaje con la espera de `Retry-After` o, si no llega, los 5 minutos del contrato |
   | Sin red, 5xx, 200 mal formado | Error recuperable |
   | Identidad del celular no disponible | Mensaje con la salida (reintentar, reinstalar o avisar a RRHH) |
@@ -1346,10 +1457,11 @@ El contrato nuevo es una adición al original: lo que no menciona sigue vigente.
     (`SessionTokenController.renovacionEnCurso`), comprueba que la sesión de
     origen siga siendo la misma antes y después de esperar y, si cambió, lanza
     `SessionChangedException` y descarta la respuesta, **también si fue un
-    error** (un 401 o 403 tardío de la sesión anterior no llega a la pantalla
-    de la nueva). Todo error de una petición autenticada se entrega a
-    `onAuthError(error, tokenUsado:)` **solo si el token usado sigue siendo el
-    vigente**.
+    error o un fallo de red** (un 401, un 403 o un timeout tardío de la sesión
+    anterior no llega a la pantalla de la nueva; con la sesión vigente, un
+    fallo de red es `NetworkException`). Todo error de una petición
+    autenticada se entrega a `onAuthError(error, tokenUsado:)` **solo si el
+    token usado sigue siendo el vigente**.
   - *401 durante una renovación:* si llega mientras se renueva el token, se
     espera a que termine; si dentro de la misma sesión el token cambió, la
     petición se repite una sola vez con el nuevo (un 401 no ejecutó nada) y
@@ -1378,7 +1490,7 @@ El contrato nuevo es una adición al original: lo que no menciona sigue vigente.
   `ServerDateSample` (`serverUtc` de la cabecera `Date`, `sentAt`,
   `receivedAt` y `latency` medida con cronómetro) por cada respuesta, incluso
   de error. Una cabecera ausente o inválida se ignora sin afectar la petición.
-  El reloj que usa la muestra se conecta en `serverDateHandlerProvider`.
+  Alimenta el reloj sincronizado (ver [Fechas y horas](#65-fechas-y-horas)).
 - **Aislamiento por cuenta:** cada inicio de sesión tiene un número
   (`sesionIdProvider`). Los datos privados lo observan, así que al salir,
   expirar o entrar otra sesión se descartan su caché y sus respuestas
@@ -1390,6 +1502,31 @@ El contrato nuevo es una adición al original: lo que no menciona sigue vigente.
   sin poder consultar). Los botones de solicitar, editar, reprogramar y anular
   solo aparecen con su permiso y si la vacación no ha iniciado. El servidor
   tiene la última palabra.
+- **Fechas de una solicitud:** entre 1 y 366 (`dias.length`; una media jornada
+  también es una fecha), sin repetir, al crear, editar y reprogramar
+  (`validarFechas`). El formulario lo avisa antes de enviar.
+- **Escrituras de vacaciones sin respuesta concluyente:** según las
+  reglas de [6.4](#64-formularios), se busca la solicitud en
+  `GET /vacaciones/mis-solicitudes`, sin depender del saldo.
+
+  | Operación | Qué la confirma |
+  |---|---|
+  | Crear | Una que no existía antes, con los mismos días y jornadas: pendiente, ya resuelta por RRHH o en un estado desconocido |
+  | Editar | El mismo ID con los días, las jornadas y el motivo enviados (también si se quitó) |
+  | Reprogramar | `reprogramadaDesdeId` de la original y los mismos días |
+  | Anular | El mismo ID en estado `ANULADA` |
+
+  Si al crear no se conocía el historial previo (solo vale una pendiente) o no
+  está pendiente, se muestra «Solicitud encontrada», sin afirmar que la creó ese
+  envío. Si el formulario se editó después, se avisa que esos cambios no se
+  enviaron. Un 2xx solo confirma con un estado conocido y sus días: editar y
+  anular exigen además el mismo ID (anular, `ANULADA`), y reprogramar un ID nuevo
+  con `reprogramadaDesdeId` de la original. No se exige que los días sean los
+  enviados. Al anular, si el historial la
+  muestra con otro estado se puede volver a anular, y si no aparece o no se
+  puede consultar, solo comprobar de nuevo. Si la sesión cambió, el
+  resultado se descarta. Una consulta ilegible da un error breve
+  (`RespuestaIlegible`), nunca uno técnico.
 - **Usuario:** `Usuario.fromRespuesta` acepta `user`, `usuario` o el objeto
   directo (`/auth/me`). El estado se compara normalizado (`activo` ≡
   `ACTIVO`) y un valor desconocido se conserva en `estado`. `equipoMovilId`
@@ -1403,12 +1540,11 @@ El contrato nuevo es una adición al original: lo que no menciona sigue vigente.
   prefijos. Los mensajes de la API (`message`, `fieldErrors`) se muestran
   tal cual; 429 y 5xx tienen mensajes propios y un cuerpo que no sea JSON o un
   5xx nunca muestran detalles internos. Nunca se registran tokens,
-  contraseñas ni firmas (`ApiRequest.toString` solo incluye método y ruta). Los reintentos siguen la
-  [política de reintentos](#63-reintentos). Un error de red nunca se muestra
-  como lista vacía o saldo cero.
-- **Zona horaria:** todo se muestra en `America/La_Paz` (`BusinessClock`).
-  Cada cabecera `Date` válida alimenta el reloj sincronizado (ver
-  [Fechas y horas](#65-fechas-y-horas)).
+  contraseñas ni firmas (`ApiRequest.toString` solo incluye método y ruta).
+  Una respuesta 2xx que no es JSON sale como `UnreadableResponseException`; que
+  el JSON tenga la forma esperada lo comprueba el repositorio de cada módulo,
+  también con un error controlado. Los reintentos siguen la
+  [política de reintentos](#63-reintentos).
 - **Pruebas:** [`test/support/fake_api_backend.dart`](test/support/fake_api_backend.dart)
   implementa el contrato en memoria (ver [Backend falso](#131-backend-falso)).
   Solo lo usan las pruebas; la app siempre llama a la API real.
@@ -1444,8 +1580,9 @@ La app avisa por dos canales que comparten la misma idea de "evento":
     que serializa programar y cancelar: no duplica avisos (ids estables) y
     cerrar sesión descarta cualquier programación en curso.
 - **Pulsar un recordatorio** de entrada o de almuerzo (los dos piden marcar)
-  abre Marcar sobre Inicio; «atrás» vuelve a Inicio y, si ya estaba abierta, no
-  se apila otra. No hay recordatorio de salida, y los avisos de vacaciones y de
+  abre la hoja Marcar sobre Inicio (o sobre el formulario abierto, que conserva
+  su borrador); al cerrarla se sigue ahí y, si ya estaba abierta, no se apila
+  otra. No hay recordatorio de salida, y los avisos de vacaciones y de
   versión nueva solo abren la app. `LocalNotifications` entrega la carga
   pulsada como texto opaco (`pulsaciones`), sin conocer rutas; la interpreta
   [`notification_navigation.dart`](lib/app/notifications/notification_navigation.dart):
@@ -1572,6 +1709,7 @@ shared/              contrato Aviso y MascotaAvatar — no importa features/
 |---|---|---|---|
 | Estado de cada aviso (hablado, leído, descartado), por cuenta | [`avisos_store.dart`](lib/features/avisos/data/avisos_store.dart) (`schema 1`) | Por cuenta | Lo que no se toca en 90 días se borra |
 | Estados conocidos y eventos de vacaciones, por cuenta | [`eventos_vacaciones_store.dart`](lib/features/vacaciones/data/eventos_vacaciones_store.dart) | `vacaciones-registro-v1-<id de cuenta>` (migra una vez la clave anterior `vacaciones-estados-conocidos-<id>`) | 30 días y máximo 20 eventos |
+| Señal «restauración bloqueada» (ver 6.2) | [`session_restore_lock.dart`](lib/core/storage/session_restore_lock.dart) | `kais-restauracion-bloqueada` | Hasta que el token queda borrado o se guarda uno nuevo |
 
 ---
 
@@ -1765,9 +1903,8 @@ flutter test packages/native_glass_navbar/test
 
 - Las dependencias se reemplazan con `overrideWith` / `overrideWithValue`; la
   API con el backend falso.
-- Todo `ProviderScope` y `ProviderContainer` de las pruebas declara `retry`,
-  normalmente `reintentoLectura`, para probar con la misma política que la app
-  (ver [Reintentos](#63-reintentos)).
+- Todo `ProviderScope` y `ProviderContainer` declara `retry` (ver
+  [Reintentos](#63-reintentos)).
 
 ### 13.1. Backend falso
 
@@ -1800,7 +1937,7 @@ flutter drive --profile --no-dds --keep-app-running --driver=test_driver/rendimi
 
 ### 13.3. Escenarios del contrato y regresión
 
-Rutas relativas a `test/`. La pantalla no deja enviar una marca lejos de la
+Rutas relativas a `test/`. La hoja no deja enviar una marca lejos de la
 sucursal; el rechazo del escenario 6 se prueba cambiando la geocerca entre la
 consulta y el envío. Las reglas del propio backend falso están en
 `support/fake_marcacion_test.dart`.
@@ -1820,37 +1957,43 @@ consulta y el envío. Las reglas del propio backend falso están en
 | 11 | Desafío vencido → otro desafío y un reintento | `features/marcacion_movil/registrar_marcacion_test.dart` |
 | 12 | Teléfono en español → punto decimal | `features/marcacion_movil/serializacion_test.dart` |
 | 13 | Equipo bloqueado durante la sesión → se cierra | `features/auth/login_pantallas_test.dart` |
-| 14 | Marcación deshabilitada → botón desactivado | `features/marcacion_movil/presentation/marcacion_page_test.dart` |
+| 14 | Marcación deshabilitada → botón desactivado | `features/marcacion_movil/presentation/marcar_asistencia_sheet_test.dart` |
 | 15 | Segundo empleado en el mismo celular → pendiente | `features/auth/login_movil_test.dart` |
 | 16 | Marca aprobada por RRHH → historial y jornada | `features/asistencias/asistencias_mixtas_test.dart` |
 | 17 | Salir y volver a entrar → misma identidad | `features/auth/login_movil_test.dart` |
 
 | Concurrencia | Prueba |
 |---|---|
-| Doble pulsación · cerrar la pantalla durante el envío | `features/marcacion_movil/presentation/marcacion_view_model_test.dart` |
+| Doble pulsación · cerrar la hoja durante el envío | `features/marcacion_movil/presentation/marcacion_view_model_test.dart` |
 | Cerrar la app durante el envío (no se repite) | `app/escenarios_marcacion_test.dart` |
 | Otro usuario mientras se obtiene la ubicación o se firma | `features/marcacion_movil/presentation/marcacion_view_model_test.dart`, `features/marcacion_movil/registrar_marcacion_test.dart` |
 | Una noche suspendida con Marcar abierta | `app/escenarios_marcacion_test.dart` |
 | Renovación durante una marcación | `app/escenarios_marcacion_test.dart` |
 | Dos renovaciones a la vez · salir durante una renovación | `features/auth/sesion_logica_test.dart`, `features/auth/login_movil_test.dart` |
 | Login nuevo mientras se borra el token · respuesta tardía de otra sesión | `features/auth/sesion_logica_test.dart`, `core/network/api_client_test.dart` |
+| Borrado del token fallido → la sesión no se restaura al reabrir | `features/auth/login_movil_test.dart` |
 | Cambio de día y comprobación | `features/marcacion_movil/comprobar_marcacion_test.dart` |
 | Permisos retirados con un formulario abierto | `features/auth/login_pantallas_test.dart` |
+| Cuenta sin empleado vinculado: un solo aviso, sin acciones ni reintentos | `app/sin_empleado_test.dart` |
 
 | Vacaciones | Prueba |
 |---|---|
 | Cuenta inexistente · saldo cero · saldo negativo | `features/vacaciones/regresion_vacaciones_test.dart` |
+| Carga fallida: el error se ve y se puede reintentar | `features/vacaciones/regresion_vacaciones_test.dart` |
 | Medios días | `features/vacaciones/borrador_solicitud_test.dart` |
 | Fechas discontinuas · editar solo el motivo · perder la respuesta · crear sin permiso de ver | `features/vacaciones/solicitud_form_test.dart` |
 | Editar quitando el motivo · anular pendiente y aprobada · reprogramación vinculada | `features/vacaciones/regresion_vacaciones_test.dart` |
+| Respuesta perdida, ilegible o de otra solicitud al crear, editar, reprogramar y anular · reenviar sin conocer el resultado | `features/vacaciones/escrituras_inciertas_test.dart` |
 | Cruce de medianoche | `features/vacaciones/medianoche_test.dart` |
 | Renovación con el formulario abierto | `features/auth/login_pantallas_test.dart` |
 
 | Recursos, navegación y accesibilidad | Prueba |
 |---|---|
-| Entrar y salir de Marcar; el GPS y sus temporizadores se apagan | `features/marcacion_movil/presentation/marcacion_view_model_test.dart`, `…/marcacion_page_test.dart` |
+| Entrar y salir de Marcar; el GPS y sus temporizadores se apagan | `features/marcacion_movil/presentation/marcacion_view_model_test.dart`, `…/marcar_asistencia_sheet_test.dart` |
 | En reposo: sin consultas repetidas ni cambios globales por segundo | `app/escenarios_marcacion_test.dart` |
 | Jornada de Inicio: cuenta por minuto y consulta una vez cada dato | `features/asistencias/marca_fila_test.dart`, `features/asistencias/asistencias_mixtas_test.dart` |
+| Jornada vigente al cambiar el día · actualizar Asistencias al volver a la pestaña | `features/asistencias/jornada_vigente_test.dart`, `features/asistencias/al_volver_test.dart` |
+| Espera pedida por el servidor (429) y datos parciales | `features/asistencias/frescura_test.dart` |
 | Abrir Marcar desde un recordatorio | `app/notificaciones_navegacion_test.dart` |
 | Pestañas en claro y oscuro, texto ampliado y nombres para el lector de pantalla | `app/regresion_navegacion_test.dart` |
 

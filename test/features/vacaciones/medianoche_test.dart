@@ -8,6 +8,7 @@ import 'package:man_power_app/features/auth/public/providers.dart';
 import 'package:man_power_app/features/vacaciones/domain/borrador_solicitud.dart';
 import 'package:man_power_app/features/vacaciones/domain/vacaciones.dart';
 import 'package:man_power_app/features/vacaciones/domain/vacaciones_repository.dart';
+import 'package:man_power_app/features/vacaciones/presentation/anulacion_solicitud_view_model.dart';
 import 'package:man_power_app/features/vacaciones/presentation/solicitud_vacaciones_view_model.dart';
 import 'package:man_power_app/features/vacaciones/presentation/vacaciones_providers.dart';
 import 'package:man_power_app/features/vacaciones/presentation/vacaciones_view_model.dart';
@@ -275,10 +276,32 @@ void main() {
     final original = _solicitud();
     final repo = _Repo([original]);
     final c = await abrir(repo, (modo: ModoSolicitud.nueva, original: null));
-    final vm = c.read(vacacionesViewModelProvider.notifier);
-    expect(vm.motivoNoAnulable(original), isNull);
-    pasarMedianoche(c);
-    expect(vm.motivoNoAnulable(original), contains('ya empezaron'));
+    final anulacion = anulacionSolicitudViewModelProvider(original);
+    c.listen(anulacion, (_, _) {});
+    // Pasa la medianoche sin que nadie lo haya revisado.
+    tel.avanzar(const Duration(minutes: 3));
+    await c.read(anulacion.notifier).anular('Cambio de planes');
+    expect(
+      (c.read(anulacion) as EnvioRechazado).mensaje,
+      contains('ya empezaron'),
+    );
+    expect(repo.escrituras, isEmpty);
+
+    // Otra que RR. HH. rechazó mientras la hoja estaba abierta.
+    final otra = _solicitud(id: 8, dias: [14, 15]);
+    repo.solicitudes = [
+      _solicitud(id: 8, estado: EstadoSolicitud.rechazada, dias: [14, 15]),
+    ];
+    c.invalidate(vacacionesViewModelProvider);
+    await c.read(vacacionesViewModelProvider.future);
+    final anulacionOtra = anulacionSolicitudViewModelProvider(otra);
+    c.listen(anulacionOtra, (_, _) {});
+    await c.read(anulacionOtra.notifier).anular('Cambio de planes');
+    expect(
+      (c.read(anulacionOtra) as EnvioRechazado).mensaje,
+      contains('ya no se puede anular'),
+    );
+    expect(repo.escrituras, isEmpty);
   });
 
   test('editar solo el borrador no se reinicia con el cambio de día', () async {

@@ -3,7 +3,6 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../../../../core/extensions/context_extensions.dart';
-import '../../../../core/theme/tokens/app_spacing.dart';
 import '../../../../core/utils/business_clock.dart';
 import '../../../../core/utils/formatters.dart';
 import '../../../../core/widgets/widgets.dart';
@@ -77,12 +76,12 @@ class _RelojServidorState extends State<RelojServidor>
     final oficial = BusinessClock.synchronized;
     String dos(int n) => n.toString().padLeft(2, '0');
     final hora = '${Fmt.clock(ahora)}:${dos(ahora.second)}';
-    final fecha = Fmt.fullDay(ahora);
-    final origen = oficial
-        ? 'Hora oficial de Bolivia'
-        : 'Hora del teléfono, sin confirmar';
+    final fecha = Fmt.longDay(ahora);
     return Semantics(
-      label: 'Son las ${Fmt.clock(ahora)}. $fecha. $origen.',
+      container: true,
+      label:
+          'Son las ${Fmt.clock(ahora)}. ${Fmt.fullDay(ahora)}. '
+          '${oficial ? 'Hora oficial de Bolivia' : 'Hora del teléfono, sin confirmar'}.',
       excludeSemantics: true,
       child: Column(
         children: [
@@ -90,18 +89,15 @@ class _RelojServidorState extends State<RelojServidor>
             fit: BoxFit.scaleDown,
             child: Text(
               hora,
-              style: context.text.displayMedium?.copyWith(
+              style: context.text.displayLarge?.copyWith(
                 fontFeatures: const [FontFeature.tabularFigures()],
               ),
             ),
           ),
-          const SizedBox(height: AppSpacing.xs),
-          Text(
-            fecha,
+          CaptionText(
+            oficial ? fecha : '$fecha · Hora provisional',
             textAlign: TextAlign.center,
-            style: context.text.bodyLarge,
           ),
-          CaptionText(origen, textAlign: TextAlign.center),
         ],
       ),
     );

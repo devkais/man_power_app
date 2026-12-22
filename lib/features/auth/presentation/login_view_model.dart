@@ -66,7 +66,7 @@ class LoginViewModel extends Notifier<LoginState> {
     if (vigente()) state = resultado;
   }
 
-  /// "Cambiar de usuario": vuelve al formulario limpio y cancela el intento
+  /// "Cambiar cuenta": vuelve al formulario limpio y cancela el intento
   /// en curso (una respuesta tardía no autentica al usuario anterior).
   void reiniciar() {
     if (state.ocupado) {
@@ -87,8 +87,8 @@ class LoginViewModel extends Notifier<LoginState> {
       // Un dato del celular rechazado no lo puede corregir la persona.
       400 when e.fieldErrors.keys.any((c) => !_camposVisibles.contains(c)) =>
         ErrorDeEquipo(
-          'El servidor no aceptó los datos de este celular. Actualiza la app '
-          'y, si continúa, comunícate con Recursos Humanos.',
+          'No se aceptaron los datos de este celular. Actualiza la app o '
+          'contacta a RRHH.',
           desdePendiente: desdePendiente,
         ),
       400 || 401 => CredencialesInvalidas(e.message),

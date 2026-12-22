@@ -26,6 +26,8 @@ SplashPage                (Flutter: logo de KAIS mientras se restaura la sesión
 - [`Contents.json`](Contents.json) declara las tres escalas (1x, 2x, 3x).
 - Después aparece [`SplashPage`](../../../../lib/features/auth/presentation/splash_page.dart):
   el logo de KAIS (`AppLogo`) y un indicador de carga, con el tema de la app.
+  Si no se puede recuperar la sesión, muestra el error con «Reintentar» e «Ir
+  al inicio de sesión».
 
 ## Qué archivo cambiar
 

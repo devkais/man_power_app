@@ -164,11 +164,15 @@ class _MainShellState extends ConsumerState<MainShell>
     ref.watch(anunciarVacacionesProvider);
     ref.watch(anunciarActualizacionProvider);
     WidgetsBinding.instance.addPostFrameCallback((_) => _medirBarra());
-    // La acción central (+) se inserta a la mitad de las pestañas.
+    final sinEmpleado = ref.watch(
+      authViewModelProvider.select((s) => s.value?.tieneEmpleado == false),
+    );
+    // La acción central (+) se inserta a la mitad de las pestañas. Sin empleado
+    // vinculado no hay vacaciones que solicitar.
     final mitad = (appDestinations.length / 2).ceil();
     final items = <Widget>[
       for (final (i, d) in appDestinations.indexed) ...[
-        if (i == mitad) const _AccionCentral(),
+        if (i == mitad && !sinEmpleado) const _AccionCentral(),
         Expanded(
           child: _NavItem(
             destination: d,
@@ -181,9 +185,6 @@ class _MainShellState extends ConsumerState<MainShell>
 
     final usuarioId = ref.watch(
       authViewModelProvider.select((s) => s.value?.id),
-    );
-    final sinEmpleado = ref.watch(
-      authViewModelProvider.select((s) => s.value?.tieneEmpleado == false),
     );
     final enPerfil =
         appDestinations[navigationShell.currentIndex].path == AppRoutes.perfil;
@@ -227,7 +228,7 @@ class _MainShellState extends ConsumerState<MainShell>
       ),
       bottomNavigationBar: KeyedSubtree(
         key: _barraKey,
-        child: _barraInferior(context, items),
+        child: _barraInferior(context, items, conSolicitar: !sinEmpleado),
       ),
     );
 
@@ -237,7 +238,7 @@ class _MainShellState extends ConsumerState<MainShell>
         // Centrada sobre la pestaña Perfil (la última de la barra).
         final ranura =
             (constraints.maxWidth - AppSpacing.xs * 2) /
-            (appDestinations.length + 1);
+            (appDestinations.length + (sinEmpleado ? 0 : 1));
         final derecha =
             (AppSpacing.xs + ranura / 2 - (MascotaFlotante.tamano + 6) / 2)
                 .clamp(AppSpacing.sm, double.infinity);
@@ -283,7 +284,11 @@ class _MainShellState extends ConsumerState<MainShell>
   /// Barra inferior. En iOS 26+ es la barra nativa de Apple (Liquid Glass,
   /// burbuja flotante como WhatsApp) con el "+" dentro, al medio. En Android
   /// y en iOS anteriores se usa la barra propia translúcida.
-  Widget _barraInferior(BuildContext context, List<Widget> items) {
+  Widget _barraInferior(
+    BuildContext context,
+    List<Widget> items, {
+    required bool conSolicitar,
+  }) {
     final propia = GlassSurface(
       border: Border(
         top: BorderSide(color: context.colors.outlineVariant, width: 0.5),
@@ -303,8 +308,11 @@ class _MainShellState extends ConsumerState<MainShell>
     // Solo iOS 26+ tiene Liquid Glass; se consulta una vez por arranque.
     if (ref.watch(liquidGlassProvider).value != true) return propia;
 
-    // Posición del "+" dentro de la barra nativa (al medio).
-    final mitad = (appDestinations.length / 2).ceil();
+    // Posición del "+" dentro de la barra nativa (al medio). Sin él, ningún
+    // índice llega a esta posición.
+    final mitad = conSolicitar
+        ? (appDestinations.length / 2).ceil()
+        : appDestinations.length;
     final actual = navigationShell.currentIndex;
     // Alto fijo (49 pt de la barra + zona segura): al recrearla no salta.
     return SizedBox(

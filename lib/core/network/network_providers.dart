@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../config/app_config.dart';
+import '../storage/session_restore_lock.dart';
 import '../storage/token_storage.dart';
 import 'api_client.dart';
 import 'api_transport.dart';
@@ -10,6 +11,12 @@ import 'api_transport.dart';
 /// Dónde se guarda el token (almacenamiento seguro del sistema).
 final tokenStorageProvider = Provider<TokenStorage>(
   (ref) => SecureTokenStorage(),
+);
+
+/// Señal que impide restaurar una sesión ya cerrada. En memoria por defecto
+/// (pruebas); `app/bootstrap.dart` la conecta a las preferencias.
+final sessionRestoreLockProvider = Provider<SessionRestoreLock>(
+  (ref) => MemoryRestoreLock(),
 );
 
 /// Transporte HTTP hacia `API_BASE_URL` (definida en el `.env`).
@@ -37,6 +44,13 @@ final apiTransportProvider = Provider<ApiTransport>((ref) {
 /// - [expirar] / [cerrar]: finalizan la sesión y borran el token.
 /// - [suspender]: finaliza la sesión solo en memoria (el token guardado se
 ///   conserva; p. ej. sin conexión al arrancar).
+///
+/// Al finalizar se activa además una señal persistente ([SessionRestoreLock])
+/// que solo se retira con el token ya borrado o con otro guardado en su lugar:
+/// si el borrado falla, al reabrir la app se pide el login. Límite: si fallan
+/// a la vez la señal y el borrado, no hay garantía duradera de que la sesión
+/// cerrada no se restaure (el logout del servidor no revoca el token):
+/// [cerrar] lo dice y [completarCierre] lo vuelve a intentar.
 ///
 /// Toda lectura, escritura y borrado del almacenamiento pasa por una única
 /// cola: un borrado viejo nunca se ejecuta después de la escritura de una
@@ -67,6 +81,7 @@ class SessionTokenController extends Notifier<String?> implements SessionGate {
   String? build() => null;
 
   TokenStorage get _almacen => ref.read(tokenStorageProvider);
+  SessionRestoreLock get _bloqueo => ref.read(sessionRestoreLockProvider);
 
   Future<T> _serializar<T>(Future<T> Function() operacion) {
     final resultado = _cola.then((_) => operacion());
@@ -84,21 +99,37 @@ class SessionTokenController extends Notifier<String?> implements SessionGate {
 
   /// Nueva sesión (login): identidad nueva, aunque vuelva a entrar la misma
   /// cuenta. La memoria cambia de inmediato; el futuro termina al quedar
-  /// guardado el token.
+  /// guardado el token. Si no se puede guardar, la señal de restauración queda
+  /// como estaba; si lo que falla es retirarla, el login sigue adelante y lo
+  /// peor que puede pasar es que se pida otra vez al reabrir la app.
   Future<void> iniciar(String token) {
     _epoca++;
     _soltarRenovacion();
     serie++;
     _publicar(token);
-    return _serializar(() => _almacen.write(token));
+    final almacen = _almacen;
+    final bloqueo = _bloqueo;
+    return _serializar(() async {
+      await almacen.write(token);
+      await _dosIntentos(bloqueo.release);
+    });
   }
 
   /// Recupera el token guardado y lo establece como sesión restaurada. Si
   /// mientras se leía se inició o cerró otra sesión, devuelve `null` y no
-  /// restaura nada.
+  /// restaura nada. Con la restauración bloqueada tampoco: completa el borrado
+  /// que quedó pendiente.
   Future<String?> restaurar() async {
     final epoca = ++_epoca;
-    final token = await _serializar(_almacen.read);
+    final almacen = _almacen;
+    final bloqueo = _bloqueo;
+    final token = await _serializar(() async {
+      // Con una sesión en curso, el token guardado es el suyo: no se toca.
+      if (state != null) return null;
+      if (!bloqueo.active) return almacen.read();
+      await _limpiar(almacen, bloqueo);
+      return null;
+    });
     if (epoca != _epoca || state != null || token == null) return null;
     serie++;
     _publicar(token);
@@ -110,7 +141,14 @@ class SessionTokenController extends Notifier<String?> implements SessionGate {
   /// resultado se descarta y devuelve `false`. Las renovaciones simultáneas de
   /// la misma sesión se agrupan en una sola; una sesión nueva nunca se une a la
   /// renovación pendiente de la anterior.
-  Future<bool> renovar(Future<String> Function() obtener) {
+  ///
+  /// [alAplicar] se llama solo si el token nuevo se aplicó, en el mismo
+  /// instante y antes de soltar a quien espera: ahí se publica lo que llegó con
+  /// él (usuario y permisos). En renovaciones agrupadas vale el de la primera.
+  Future<bool> renovar(
+    Future<String> Function() obtener, {
+    void Function()? alAplicar,
+  }) {
     if (state == null) return Future.value(false);
     final enCurso = _renovacion;
     if (enCurso != null) return enCurso;
@@ -122,6 +160,7 @@ class SessionTokenController extends Notifier<String?> implements SessionGate {
         final nuevo = await Future.sync(obtener);
         if (sesion != serie || state == null) return false;
         _publicar(nuevo);
+        alAplicar?.call();
         await _serializar(() => _guardarRenovado(nuevo));
         return true;
       } finally {
@@ -142,15 +181,41 @@ class SessionTokenController extends Notifier<String?> implements SessionGate {
       _dosIntentos(() => _almacen.write(token));
 
   /// El almacén seguro puede fallar un instante: se reintenta una vez y un
-  /// segundo fallo no se propaga (la memoria ya refleja el cambio).
-  static Future<void> _dosIntentos(Future<void> Function() operacion) async {
+  /// segundo fallo no se propaga (la memoria ya refleja el cambio). Devuelve si
+  /// se logró.
+  static Future<bool> _dosIntentos(Future<void> Function() operacion) async {
     for (var intento = 0; intento < 2; intento++) {
       try {
-        return await operacion();
+        await operacion();
+        return true;
       } on Object {
         // Se reintenta una vez.
       }
     }
+    return false;
+  }
+
+  /// Borra el token guardado y, solo si lo logra, retira la señal. Devuelve si
+  /// quedó borrado.
+  static Future<bool> _limpiar(
+    TokenStorage almacen,
+    SessionRestoreLock bloqueo,
+  ) async {
+    if (!await _dosIntentos(almacen.clear)) return false;
+    await _dosIntentos(bloqueo.release);
+    return true;
+  }
+
+  /// Señal y borrado. Devuelve si la sesión cerrada ya no puede restaurarse:
+  /// basta con que uno de los dos se logre.
+  static Future<bool> _impedirRestauracion(
+    TokenStorage almacen,
+    SessionRestoreLock bloqueo,
+  ) async {
+    // Antes de borrar: así protege también si la app se cierra a medias. Si no
+    // se puede activar, el borrado se intenta igual.
+    final bloqueada = await _dosIntentos(bloqueo.activate);
+    return await _limpiar(almacen, bloqueo) || bloqueada;
   }
 
   /// Desvincula la renovación pendiente de la sesión que termina: quien la
@@ -163,14 +228,15 @@ class SessionTokenController extends Notifier<String?> implements SessionGate {
     if (espera != null && !espera.isCompleted) espera.complete();
   }
 
-  Future<void> _finalizar({required bool borrar}) {
+  Future<bool> _finalizar({required bool borrar}) {
     _epoca++;
     _soltarRenovacion();
     if (state != null) serie++;
     _publicar(null);
-    return borrar
-        ? _serializar(() => _dosIntentos(_almacen.clear))
-        : Future.value();
+    if (!borrar) return Future.value(true);
+    final almacen = _almacen;
+    final bloqueo = _bloqueo;
+    return _serializar(() => _impedirRestauracion(almacen, bloqueo));
   }
 
   /// La API respondió 401 a una petición hecha con [token]. Solo se cierra la
@@ -181,8 +247,19 @@ class SessionTokenController extends Notifier<String?> implements SessionGate {
     return _finalizar(borrar: true);
   }
 
-  /// Cierre voluntario (logout).
-  Future<void> cerrar() => _finalizar(borrar: true);
+  /// Cierre voluntario (logout). En memoria termina de inmediato; el futuro
+  /// dice si además consta que no volverá al reabrir la app.
+  Future<bool> cerrar() => _finalizar(borrar: true);
+
+  /// Reintenta lo que [cerrar] no pudo asegurar. Con otra sesión en curso no
+  /// toca nada: el token guardado ya es el suyo.
+  Future<bool> completarCierre() {
+    final almacen = _almacen;
+    final bloqueo = _bloqueo;
+    return _serializar(
+      () async => state != null || await _impedirRestauracion(almacen, bloqueo),
+    );
+  }
 
   /// Finaliza la sesión solo en memoria; el token guardado se conserva.
   void suspender() => unawaited(_finalizar(borrar: false));

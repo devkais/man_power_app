@@ -3,6 +3,9 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/network/network_providers.dart';
+import '../../../core/utils/business_day.dart';
+import '../../asistencias/public/domain.dart'
+    show PeriodoAsistencia, RegistrosPeriodo;
 import '../../asistencias/public/providers.dart';
 import '../domain/comprobar_marcacion.dart';
 import '../domain/contexto_marcacion.dart';
@@ -17,7 +20,7 @@ import 'marcacion_state.dart';
 /// «Marcar» no interrumpe un envío ni olvida un intento por confirmar, y
 /// cerrar sesión lo borra todo.
 class EnvioMarcacionViewModel extends Notifier<EnvioMarcacion> {
-  /// El resultado actual ya se mostró: al volver a entrar no se repite.
+  /// El resultado actual ya se vio: al volver a entrar no se repite.
   bool _visto = false;
 
   /// Lo que hace falta para poder descartar un intento sin confirmar (ver
@@ -25,6 +28,9 @@ class EnvioMarcacionViewModel extends Notifier<EnvioMarcacion> {
   Timer? _espera;
   bool _esperaCumplida = false;
   bool _registrosVistos = false;
+
+  /// La **última** comprobación respondió, con el historial completo, y no lo
+  /// aclaró. Una que falla o llega incompleta lo retira.
   bool _incierto = false;
 
   @override
@@ -71,6 +77,7 @@ class EnvioMarcacionViewModel extends Notifier<EnvioMarcacion> {
         final delTelefono = switch (error) {
           SinRespuestaConcluyente() ||
           BiometriaNoVerificada() ||
+          BiometriaOcupada() ||
           UbicacionNoDisponible() ||
           IdentidadPerdida() ||
           FalloPreparacion() => true,
@@ -87,17 +94,35 @@ class EnvioMarcacionViewModel extends Notifier<EnvioMarcacion> {
 
   /// Salida explícita de un intento que no se puede aclarar: el empleado
   /// confirmó que su marca no está en sus registros. Se comprueba una vez más
-  /// y, si el servidor sigue sin aclararlo, se olvida el intento. No marca nada:
-  /// hay que volver a pulsar «Marcar».
+  /// y, solo si el servidor responde con el historial completo y sigue sin
+  /// aclararlo, se olvida el intento. No marca nada: hay que volver a pulsar
+  /// «Marcar».
   Future<void> descartarIntento() async {
     if (state case PorConfirmar(puedeDescartar: true)) {
       await _comprobar(descartar: true);
     }
   }
 
-  void alVerRegistros() {
-    ref.read(refrescarAsistenciasProvider)();
-    _registrosVistos = true;
+  PeriodoAsistencia? get _periodo =>
+      _periodoDelIntento(state, ref.read(businessDayProvider));
+
+  /// El empleado va a mirar sus registros: se piden de nuevo al servidor.
+  void recargarRegistros() {
+    if (_periodo case final periodo?) {
+      ref.invalidate(registrosPeriodoProvider(periodo));
+    }
+  }
+
+  /// La hoja muestra ahora los registros del intento ([mostrados]) o, con
+  /// `null`, un error. Solo un historial completo y de ese periodo cuenta como
+  /// visto; uno que después falla deja de contar.
+  void alMostrarRegistros(RegistrosPeriodo? mostrados) {
+    final vistos =
+        mostrados != null &&
+        mostrados.completo &&
+        mostrados.periodo == _periodo;
+    if (vistos == _registrosVistos) return;
+    _registrosVistos = vistos;
     _revisarDescarte();
   }
 
@@ -139,7 +164,7 @@ class EnvioMarcacionViewModel extends Notifier<EnvioMarcacion> {
         _actualizar();
       case MarcacionSinRegistro():
         state = const SinEnviar(
-          'No encontramos una marca nueva. Puedes volver a marcar.',
+          'Tu marca no se registró. Puedes volver a marcar.',
         );
         _actualizar();
       case MarcacionIncierta() when descartar:
@@ -149,25 +174,35 @@ class EnvioMarcacionViewModel extends Notifier<EnvioMarcacion> {
         _incierto = true;
         state = PorConfirmar(
           intento,
-          aviso:
-              'Todavía no podemos confirmarlo. Revisa tus registros: si tu '
-              'marca no aparece, en un par de minutos podrás volver a marcar.',
+          aviso: 'No pudimos confirmarla. Revisa tus registros.',
           puedeDescartar: _puedeDescartar,
         );
-      case ComprobacionFallida():
+      case HistorialIncompleto():
+        _incierto = false;
         state = PorConfirmar(
           intento,
-          aviso:
-              'No se pudo comprobar. Revisa tu conexión e inténtalo de nuevo.',
-          puedeDescartar: _puedeDescartar,
+          aviso: 'Faltan registros. Vuelve a comprobar.',
+        );
+      case ComprobacionFallida():
+        _incierto = false;
+        state = PorConfirmar(
+          intento,
+          aviso: 'No pudimos comprobarla. Revisa tu conexión.',
         );
       case ComprobacionDescartada():
         state = const SinEnviar();
     }
   }
 
-  /// La pantalla está mostrando el estado actual.
-  void marcarVisto() => _visto = true;
+  /// La hoja pintó [mostrado] a la vista del empleado.
+  void marcarVisto(EnvioMarcacion mostrado) {
+    if (identical(mostrado, state) && state.esDesenlace) _visto = true;
+  }
+
+  /// El empleado pasa del aviso a preparar otra marca.
+  void cerrarAviso() {
+    if (state is EnvioFallido || state is SinEnviar) state = const SinEnviar();
+  }
 
   /// Al entrar de nuevo o al volver a la app: un resultado ya mostrado no se
   /// vuelve a anunciar («Marca registrada» de la mañana no puede parecer la de
@@ -188,3 +223,23 @@ final envioMarcacionViewModelProvider =
     NotifierProvider<EnvioMarcacionViewModel, EnvioMarcacion>(
       EnvioMarcacionViewModel.new,
     );
+
+/// Los días del intento por confirmar; `null` si no hay ninguno.
+PeriodoAsistencia? _periodoDelIntento(EnvioMarcacion envio, DateTime hoy) =>
+    switch (envio) {
+      PorConfirmar(:final intento) || Comprobando(:final intento) =>
+        ComprobarMarcacion.periodoDe(intento, hoy: hoy),
+      _ => null,
+    };
+
+/// Registros de esos días, para enseñarlos en la hoja.
+final registrosIntentoProvider =
+    Provider.autoDispose<AsyncValue<RegistrosPeriodo>?>((ref) {
+      final periodo = _periodoDelIntento(
+        ref.watch(envioMarcacionViewModelProvider),
+        ref.watch(businessDayProvider),
+      );
+      return periodo == null
+          ? null
+          : ref.watch(registrosPeriodoProvider(periodo));
+    });

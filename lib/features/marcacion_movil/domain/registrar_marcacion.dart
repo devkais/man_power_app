@@ -126,11 +126,14 @@ class RegistrarMarcacion {
       consultada = true;
       final biometrico = await biometria.verificar();
       vigilar();
-      if (biometrico == ResultadoBiometria.cancelada) {
-        throw const BiometriaNoVerificada();
-      }
-      // Sin huella ni rostro en el teléfono se envía `NINGUNA`: a revisión.
-      verificada = biometrico == ResultadoBiometria.verificada;
+      verificada = switch (biometrico) {
+        ResultadoBiometria.verificada => true,
+        // Sin huella ni rostro en el teléfono se envía `NINGUNA`: a revisión.
+        ResultadoBiometria.noDisponible => false,
+        ResultadoBiometria.cancelada => throw const BiometriaNoVerificada(),
+        ResultadoBiometria.temporalmenteIndisponible =>
+          throw const BiometriaOcupada(),
+      };
     }
 
     void exigir(ContextoMarcacion contexto, UbicacionMarcacion posicion) {

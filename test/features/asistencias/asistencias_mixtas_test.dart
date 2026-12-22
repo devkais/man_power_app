@@ -76,8 +76,8 @@ extension on ProviderContainer {
   Future<JornadaEnVivo> jornada() async {
     final sub = listen(jornadaEnVivoProvider, (_, _) {});
     addTearDown(sub.close);
-    await read(jornadaHoyProvider.future);
-    await read(registrosHoyProvider.future);
+    await read(jornadaDelDiaProvider(_hoy.inicio).future);
+    await read(registrosPeriodoProvider(_hoy).future);
     await read(tramosReferenciaProvider.future);
     return sub.read()!;
   }
@@ -145,7 +145,7 @@ void main() {
   test('antes de la vigencia el reporte no la computa: se estima', () async {
     final s = await _sesion(vigencia: DateTime.utc(2026, 12, 9));
     s.backend.marcacion(1042).sembrar(_bo(7, 30));
-    final dia = await s.c.read(jornadaHoyProvider.future);
+    final dia = await s.c.read(jornadaDelDiaProvider(_hoy.inicio).future);
     expect(JornadaEnVivo.tieneTramosOficiales(dia), isFalse);
     final j = await s.c.jornada();
     expect(j.origen, OrigenJornada.estimacion);
@@ -190,7 +190,7 @@ void main() {
       j = await s.c.jornada();
       await s.c.read(reporteAsistenciasProvider(periodo).future);
 
-      final registros = await s.c.read(registrosHoyProvider.future);
+      final registros = await s.c.read(registrosPeriodoProvider(_hoy).future);
       expect(registros.marcas.single.estado, EstadoMarca.aprobada);
       expect(registros.marcas.single.etiquetaEstado, 'Aprobada por RRHH');
       expect(j.origen, OrigenJornada.oficial);
@@ -219,7 +219,7 @@ void main() {
       s.backend.marcacion(1042).resolver(id, 'RECHAZADA');
       final j = await s.c.jornada();
       expect(j.marcasRegistradas, 0);
-      final registros = await s.c.read(registrosHoyProvider.future);
+      final registros = await s.c.read(registrosPeriodoProvider(_hoy).future);
       expect(registros.marcas.single.estado, EstadoMarca.rechazada);
     },
   );
@@ -322,7 +322,7 @@ void main() {
         );
       }
       final j = await s.c.jornada();
-      final registros = await s.c.read(registrosHoyProvider.future);
+      final registros = await s.c.read(registrosPeriodoProvider(_hoy).future);
       expect(registros.completo, isFalse);
       expect(registros.marcas, hasLength(100));
       // Sin tramos oficiales y con registros incompletos no hay cifra.
@@ -396,10 +396,10 @@ void main() {
     final sub = s.c.listen(jornadaEnVivoProvider, (_, _) {});
     addTearDown(sub.close);
     await expectLater(
-      s.c.read(jornadaHoyProvider.future),
+      s.c.read(jornadaDelDiaProvider(_hoy.inicio).future),
       throwsA(isA<ApiException>()),
     );
-    await s.c.read(registrosHoyProvider.future);
+    await s.c.read(registrosPeriodoProvider(_hoy).future);
     expect(sub.read()!.origen, OrigenJornada.insuficiente);
     expect(sub.read()!.minutosEn(11 * 60), isNull);
 
@@ -469,7 +469,7 @@ void main() {
         ..sembrar(_bo(8), estado: 'PENDIENTE', motivos: ['PRECISION_BAJA']);
       final vivo = await s.c.jornada();
       s.c.listen(jornadaHoyViewModelProvider, (_, _) {});
-      await s.c.read(registrosHoyProvider.future);
+      await s.c.read(registrosPeriodoProvider(_hoy).future);
       final inicio = s.c.read(jornadaHoyViewModelProvider).value!;
       expect(inicio.vivo!.origen, vivo.origen);
       expect(inicio.huecos, vivo.marcas);
