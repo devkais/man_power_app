@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -22,13 +24,20 @@ abstract interface class LocalNotifications {
   /// Abre el ajuste del sistema "Alarmas y recordatorios" de la app.
   Future<void> pedirAvisosExactos();
 
+  /// Carga de cada notificación que la persona pulsa, también la que abrió la
+  /// app cerrada (una sola vez). Es texto opaco: aquí no se conocen rutas ni
+  /// módulos. Admite un único oyente.
+  Stream<String> get pulsaciones;
+
   /// Repite cada semana el [diaSemana] (1 = lunes) a la [hora] indicada.
+  /// [carga] vuelve por [pulsaciones] al pulsar el aviso.
   Future<void> programarSemanal({
     required int id,
     required int diaSemana,
     required ClockTime hora,
     required String titulo,
     required String cuerpo,
+    String? carga,
   });
 
   /// Muestra una notificación ahora. Con [privada], en la pantalla
@@ -52,6 +61,9 @@ class PluginLocalNotifications implements LocalNotifications {
   final FlutterLocalNotificationsPlugin _plugin;
   Future<void>? _inicio;
   late tz.Location _zona;
+  late final _pulsadas = StreamController<String>(
+    onListen: () => unawaited(_leerArranque()),
+  );
 
   static const _canal = AndroidNotificationDetails(
     'recordatorios',
@@ -92,8 +104,31 @@ class PluginLocalNotifications implements LocalNotifications {
           requestSoundPermission: false,
         ),
       ),
+      onDidReceiveNotificationResponse: _entregar,
     );
   }();
+
+  @override
+  Stream<String> get pulsaciones => _pulsadas.stream;
+
+  void _entregar(NotificationResponse? respuesta) {
+    final carga = respuesta?.payload;
+    if (carga != null && carga.isNotEmpty) _pulsadas.add(carga);
+  }
+
+  /// La notificación con la que se abrió la app cerrada no pasa por el
+  /// callback: se pregunta al sistema.
+  Future<void> _leerArranque() async {
+    try {
+      await _iniciar();
+      final arranque = await _plugin.getNotificationAppLaunchDetails();
+      if (arranque?.didNotificationLaunchApp ?? false) {
+        _entregar(arranque!.notificationResponse);
+      }
+    } on Object {
+      // Sin notificaciones en esta plataforma no hay nada que abrir.
+    }
+  }
 
   @override
   Future<bool> pedirPermiso() async {
@@ -124,8 +159,13 @@ class PluginLocalNotifications implements LocalNotifications {
     required ClockTime hora,
     required String titulo,
     required String cuerpo,
+    String? carga,
   }) async {
     await _iniciar();
+    // Reloj real del teléfono (no `BusinessClock`): el sistema dispara según
+    // su propia hora. Quien llama ya compensó el desfase con el servidor
+    // (`momentoSemanal`), y [diaSemana]/[hora] son la hora de pared en
+    // Bolivia en que debe sonar.
     final ahora = tz.TZDateTime.now(_zona);
     var fecha = tz.TZDateTime(
       _zona,
@@ -145,6 +185,7 @@ class PluginLocalNotifications implements LocalNotifications {
       androidScheduleMode: await _modoAndroid(),
       title: titulo,
       body: cuerpo,
+      payload: carga,
       matchDateTimeComponents: DateTimeComponents.dayOfWeekAndTime,
     );
   }
@@ -208,12 +249,16 @@ class SilentLocalNotifications implements LocalNotifications {
   Future<void> pedirAvisosExactos() async {}
 
   @override
+  Stream<String> get pulsaciones => const Stream.empty();
+
+  @override
   Future<void> programarSemanal({
     required int id,
     required int diaSemana,
     required ClockTime hora,
     required String titulo,
     required String cuerpo,
+    String? carga,
   }) async {}
 
   @override

@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:man_power_app/core/network/api_exception.dart';
 import 'package:man_power_app/core/network/network_providers.dart';
+import 'package:man_power_app/core/storage/token_storage.dart';
 import 'package:man_power_app/core/utils/business_clock.dart';
 import 'package:man_power_app/features/asistencias/presentation/asistencias_providers.dart';
 
@@ -37,12 +38,15 @@ void main() {
   });
 
   test('una nueva sesión vuelve al mes en curso', () {
-    final c = ProviderContainer(retry: reintentoLectura);
+    final c = ProviderContainer(
+      retry: reintentoLectura,
+      overrides: [tokenStorageProvider.overrideWithValue(MemoryTokenStorage())],
+    );
     addTearDown(c.dispose);
-    c.read(sessionTokenProvider.notifier).set('a');
+    c.read(sessionTokenProvider.notifier).iniciar('a');
     c.read(mesAsistenciasProvider.notifier).elegir(DateTime(2026, 10));
     expect(c.read(periodoMesActualProvider).inicio, DateTime(2026, 10));
-    c.read(sessionTokenProvider.notifier).set('b');
+    c.read(sessionTokenProvider.notifier).iniciar('b');
     expect(c.read(periodoMesActualProvider).inicio, DateTime(2026, 12));
   });
 

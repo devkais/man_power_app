@@ -7,6 +7,7 @@ import '../data/api_asistencias_repository.dart';
 import '../domain/asistencia.dart';
 import '../domain/asistencias_repository.dart';
 import '../domain/jornada_en_vivo.dart';
+import '../domain/registros_periodo.dart';
 
 final asistenciasRepositoryProvider = Provider<AsistenciasRepository>(
   (ref) => ApiAsistenciasRepository(ref.watch(apiClientProvider)),
@@ -66,39 +67,57 @@ final periodoRecienteProvider = Provider<PeriodoAsistencia>(
   (ref) => PeriodoAsistencia.ultimosDias(ref.watch(businessDayProvider), 14),
 );
 
+/// Una página del historial. El `limit` forma parte de su identidad: la misma
+/// página con otro límite es otra consulta.
 @immutable
 class ConsultaMarcaciones {
-  const ConsultaMarcaciones(this.periodo, this.page);
+  const ConsultaMarcaciones(
+    this.periodo,
+    this.page, {
+    this.limit = registrosPorPaginaHistorial,
+  });
 
   final PeriodoAsistencia periodo;
   final int page;
+  final int limit;
 
   @override
   bool operator ==(Object other) =>
       other is ConsultaMarcaciones &&
       other.periodo == periodo &&
-      other.page == page;
+      other.page == page &&
+      other.limit == limit;
 
   @override
-  int get hashCode => Object.hash(periodo, page);
+  int get hashCode => Object.hash(periodo, page, limit);
 }
 
+/// Una página del historial (pestaña Marcaciones de Asistencias).
 final marcacionesProvider = FutureProvider.autoDispose
     .family<PaginaMarcaciones, ConsultaMarcaciones>((ref, q) {
       ref.watch(sesionIdProvider);
       return ref
           .watch(asistenciasRepositoryProvider)
-          .obtenerMarcaciones(q.periodo, page: q.page);
+          .obtenerMarcaciones(q.periodo, page: q.page, limit: q.limit);
     });
 
-/// Marcaciones de hoy (para Inicio y Perfil).
-final marcacionesHoyProvider = FutureProvider.autoDispose<PaginaMarcaciones>((
+/// Todos los registros de un periodo corto (un día, una semana), con las
+/// páginas adicionales ya descargadas y comprobadas. Es la consulta que
+/// usan la jornada de hoy y la comprobación de marcaciones inciertas.
+final registrosPeriodoProvider = FutureProvider.autoDispose
+    .family<RegistrosPeriodo, PeriodoAsistencia>((ref, periodo) {
+      ref.watch(sesionIdProvider);
+      return ref.watch(asistenciasRepositoryProvider).obtenerRegistros(periodo);
+    });
+
+/// Registros de hoy (todas las páginas), para Inicio, el detalle de la
+/// jornada y Perfil.
+final registrosHoyProvider = FutureProvider.autoDispose<RegistrosPeriodo>((
   ref,
 ) {
   final hoy = ref.watch(businessDayProvider);
   return ref.watch(
-    marcacionesProvider(ConsultaMarcaciones(PeriodoAsistencia(hoy, hoy), 1))
-        .future,
+    registrosPeriodoProvider(PeriodoAsistencia(hoy, hoy)).future,
   );
 });
 
@@ -112,34 +131,57 @@ final jornadaHoyProvider = FutureProvider.autoDispose<DiaAsistencia?>((
   return reporte.dia(ref.watch(businessDayProvider));
 });
 
-/// Marcas de hoy por posición (minuto del día; `null` = falta): de los
-/// tramos calculados por la API o, mientras no existan, las marcas crudas
-/// con huecos según la plantilla. `null` mientras no hay datos.
-final marcasHoyProvider = Provider.autoDispose<List<int?>?>((ref) {
-  final tramos = ref.watch(jornadaHoyProvider).value?.tramos ?? const [];
-  if (tramos.isNotEmpty) {
-    return [
-      for (final t in tramos) ...[
-        minutoDeHora(t.entradaRegistrada),
-        minutoDeHora(t.salidaRegistrada),
-      ],
-    ];
+/// La jornada de hoy interpretada una sola vez: tramos oficiales de ManPower
+/// o, si aún no hay, estimación con las marcas candidatas. `null` mientras
+/// no hay datos. Inicio, el detalle y Perfil leen este resultado.
+final jornadaEnVivoProvider = Provider.autoDispose<JornadaEnVivo?>((ref) {
+  final hoy = ref.watch(businessDayProvider);
+  final jornada = ref.watch(jornadaHoyProvider);
+  final registros = ref.watch(registrosHoyProvider);
+  if (jornada.isLoading && !jornada.hasValue) return null;
+  final dia = jornada.value;
+  // Sin el reporte no se sabe si hay tramos oficiales: no se estima.
+  if (jornada.hasError && !jornada.hasValue) {
+    return JornadaEnVivo(
+      origen: OrigenJornada.insuficiente,
+      marcasEnRevision:
+          registros.value?.delDia(hoy).where((m) => m.enRevision).length ?? 0,
+    );
   }
-  final pagina = ref.watch(marcacionesHoyProvider).value;
-  if (pagina == null) return null;
+  final hayOficial = JornadaEnVivo.tieneTramosOficiales(dia);
+  if (!hayOficial && registros.isLoading && !registros.hasValue) return null;
   final plantilla = ref.watch(tramosReferenciaProvider).value ?? const [];
-  final esperadas = plantilla.isEmpty ? 2 : plantilla.length * 2;
-  final marcas = [for (final m in pagina.data.reversed) minutoDelDia(m.fecha)];
-  return [...marcas, for (var i = marcas.length; i < esperadas; i++) null];
+  final datos = registros.value;
+  return JornadaEnVivo.calcular(
+    dia: dia,
+    registrosDeHoy: datos?.delDia(hoy),
+    registrosCompletos: datos?.completo ?? false,
+    posiciones: plantilla.isEmpty ? 2 : plantilla.length * 2,
+  );
 });
 
 /// Vuelve a pedir las consultas de asistencia en uso. Como son autoDispose,
 /// solo existen (y se recargan) las que alguna pantalla está mostrando.
+///
+/// Si al revisar resulta que cambió el día, las consultas que dependen de él
+/// pasan solas al periodo nuevo: aquí solo se recarga el mes anterior elegido
+/// (invalidarlas todas volvería a pedir los periodos de ayer).
 final refrescarAsistenciasProvider = Provider<void Function()>(
   (ref) => () {
+    final dia = ref.read(businessDayProvider);
     ref.read(businessDayProvider.notifier).check();
+    if (ref.read(businessDayProvider) != dia) {
+      if (ref.read(mesAsistenciasProvider) != null) {
+        ref.invalidate(
+          reporteAsistenciasProvider(ref.read(periodoMesActualProvider)),
+        );
+        ref.invalidate(marcacionesProvider);
+      }
+      return;
+    }
     ref.invalidate(reporteAsistenciasProvider);
     ref.invalidate(marcacionesProvider);
+    ref.invalidate(registrosPeriodoProvider);
   },
 );
 

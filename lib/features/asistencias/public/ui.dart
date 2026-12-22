@@ -7,5 +7,13 @@ export '../presentation/widgets/detalle_jornada_sheet.dart'
     show showDetalleJornadaSheet;
 export '../presentation/widgets/estado_asistencia_label.dart'
     show EstadoAsistenciaLabel;
+export '../presentation/widgets/marca_fila.dart'
+    show
+        EstadoMarcaLabel,
+        FuenteMarcaIcon,
+        MarcaFila,
+        NotaOrigenJornada,
+        iconoEstadoMarca,
+        iconoFuenteMarca;
 export '../presentation/widgets/tramos_del_dia.dart'
     show MarcasEnPildoras, TramosCompactos;

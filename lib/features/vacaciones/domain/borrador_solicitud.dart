@@ -1,7 +1,7 @@
 import 'package:flutter/foundation.dart';
 
 import '../../../core/utils/dias_habiles.dart';
-import '../../auth/domain/usuario.dart';
+import '../../auth/public/domain.dart';
 import 'vacaciones.dart';
 
 /// Qué hace el formulario: crear, editar (PATCH) o reprogramar.
@@ -126,6 +126,26 @@ class BorradorSolicitud {
   /// Fechas que se muestran: las registradas mientras se conservan.
   DateTime get fechaDesde => conservaDias ? original!.fechaDesde : inicio;
   DateTime get fechaHasta => conservaDias ? original!.fechaHasta : fin;
+
+  /// El día de negocio cambió (p. ej. el formulario seguía abierto a
+  /// medianoche): se actualizan los límites de los selectores, pero las
+  /// fechas, la jornada y lo ya elegido no se tocan nunca.
+  BorradorSolicitud conHoy(DateTime nuevoHoy) {
+    final dia = _soloFecha(nuevoHoy);
+    if (dia == hoy) return this;
+    return BorradorSolicitud._(
+      hoy: dia,
+      inicio: inicio,
+      fin: fin,
+      jornadaFinal: jornadaFinal,
+      original: original,
+      fechasCambiadas: fechasCambiadas,
+    );
+  }
+
+  /// Las fechas elegidas ya no se pueden pedir: el primer día quedó antes del
+  /// primer día que hoy se acepta.
+  bool get inicioVencido => inicio.isBefore(primerDia);
 
   /// Elige las dos fechas a la vez.
   BorradorSolicitud conRango(DateTime inicio, DateTime fin) => _copiar(

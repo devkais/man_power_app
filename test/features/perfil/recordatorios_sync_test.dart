@@ -6,9 +6,8 @@ import 'package:man_power_app/core/network/api_exception.dart';
 import 'package:man_power_app/core/network/network_providers.dart';
 import 'package:man_power_app/core/notifications/local_notifications.dart';
 import 'package:man_power_app/core/storage/token_storage.dart';
-import 'package:man_power_app/core/utils/business_clock.dart';
 import 'package:man_power_app/features/asistencias/presentation/asistencias_providers.dart';
-import 'package:man_power_app/features/auth/presentation/auth_view_model.dart';
+import 'package:man_power_app/features/auth/public/providers.dart';
 import 'package:man_power_app/features/perfil/presentation/recordatorios_view_model.dart';
 import 'package:man_power_app/app/avisos/anunciar_vacaciones.dart';
 import 'package:man_power_app/features/perfil/presentation/recordatorios_sync.dart';
@@ -16,11 +15,16 @@ import 'package:man_power_app/features/vacaciones/presentation/vacaciones_view_m
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../support/fake_api_backend.dart';
+import '../../support/fake_equipo.dart';
+import '../../support/reloj_negocio.dart';
 
 import 'package:man_power_app/core/utils/clock_time.dart';
 
 /// Registra lo que la app programa o muestra.
 class _Notificaciones implements LocalNotifications {
+  @override
+  Stream<String> get pulsaciones => const Stream.empty();
+
   final programadas = <int, (int, ClockTime, String)>{};
   final mostradas = <String>[];
 
@@ -42,12 +46,15 @@ class _Notificaciones implements LocalNotifications {
     required ClockTime hora,
     required String titulo,
     required String cuerpo,
+    String? carga,
   }) async {
     veces++;
+    cargas.add(carga);
     programadas[id] = (diaSemana, hora, titulo);
   }
 
   int veces = 0;
+  final cargas = <String?>{};
 
   @override
   Future<void> mostrar({
@@ -69,7 +76,7 @@ Future<void> _esperar() async {
 
 void main() {
   test('programa entrada y almuerzo y avisa cambios de vacaciones', () async {
-    BusinessClock.nowUtc = () => DateTime.utc(2026, 12, 8, 15);
+    RelojDePrueba.instalar();
     SharedPreferences.setMockInitialValues({});
     final prefs = await SharedPreferences.getInstance();
     final backend = FakeApiBackend(latency: Duration.zero);
@@ -81,7 +88,8 @@ void main() {
           prefs: prefs,
           config: const AppConfig(apiBaseUrl: 'https://test.local/api'),
         ),
-        apiTransportProvider.overrideWithValue(backend),
+        apiTransportProvider.overrideWithValue(conEquipoAprobado(backend)),
+        equipoDePrueba(),
         tokenStorageProvider.overrideWithValue(MemoryTokenStorage()),
         localNotificationsProvider.overrideWithValue(notis),
       ],
@@ -121,6 +129,9 @@ void main() {
     expect(almuerzos, hasLength(5));
     expect(almuerzos.first.$2, const ClockTime(hour: 12, minute: 0));
 
+    // Todos llevan la cuenta: al pulsarlos solo abren Marcar para ella.
+    expect(notis.cargas, {'asistencia:3'});
+
     // La primera carga solo guarda los estados; un cambio posterior avisa.
     expect(notis.mostradas, isEmpty);
     await container
@@ -131,7 +142,7 @@ void main() {
   });
 
   test('al conceder alarmas exactas se reprograman los avisos', () async {
-    BusinessClock.nowUtc = () => DateTime.utc(2026, 12, 8, 15);
+    RelojDePrueba.instalar();
     SharedPreferences.setMockInitialValues({});
     final prefs = await SharedPreferences.getInstance();
     final notis = _Notificaciones()..exactos = false;
@@ -143,8 +154,9 @@ void main() {
           config: const AppConfig(apiBaseUrl: 'https://test.local/api'),
         ),
         apiTransportProvider.overrideWithValue(
-          FakeApiBackend(latency: Duration.zero),
+          conEquipoAprobado(FakeApiBackend(latency: Duration.zero)),
         ),
+        equipoDePrueba(),
         tokenStorageProvider.overrideWithValue(MemoryTokenStorage()),
         localNotificationsProvider.overrideWithValue(notis),
       ],

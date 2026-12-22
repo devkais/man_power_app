@@ -4,10 +4,13 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:man_power_app/core/network/api_exception.dart';
 import 'package:man_power_app/core/network/network_providers.dart';
 import 'package:man_power_app/core/theme/app_theme.dart';
+import 'package:man_power_app/core/utils/business_day.dart';
 import 'package:man_power_app/features/avisos/presentation/avisos_providers.dart';
 import 'package:man_power_app/features/avisos/presentation/widgets/ejecutar_accion_aviso.dart';
 import 'package:man_power_app/features/avisos/presentation/widgets/mascota_flotante.dart';
 import 'package:man_power_app/shared/domain/avisos/aviso.dart';
+
+import '../../support/reloj_negocio.dart';
 
 final _creado = DateTime(2026, 12, 10);
 
@@ -54,6 +57,7 @@ Future<ProviderContainer> _montar(
     retry: reintentoLectura,
     overrides: [
       sesionIdProvider.overrideWithValue(1),
+      businessDayProvider.overrideWith(DiaDeNegocioSinTemporizador.new),
       fuentesDeAvisosProvider.overrideWithValue([_fuente]),
       ejecutarAccionAvisoProvider.overrideWithValue(
         (_, accion) => _acciones.add(accion),
@@ -211,6 +215,7 @@ void main() {
       retry: reintentoLectura,
       overrides: [
         sesionIdProvider.overrideWithValue(1),
+        businessDayProvider.overrideWith(DiaDeNegocioSinTemporizador.new),
         fuentesDeAvisosProvider.overrideWithValue([_fuente]),
       ],
     );

@@ -4,11 +4,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/errors/app_exception.dart';
 import '../../../core/extensions/context_extensions.dart';
 import '../../../core/theme/tokens/app_spacing.dart';
-import '../../../core/utils/business_clock.dart';
+import '../../../core/utils/business_day.dart';
 import '../../../core/utils/formatters.dart';
 import '../../../core/widgets/widgets.dart';
-import '../../auth/domain/usuario.dart';
-import '../../auth/presentation/auth_view_model.dart';
+import '../../auth/public/domain.dart';
+import '../../auth/public/providers.dart';
 import '../domain/vacaciones.dart';
 import 'solicitar_vacaciones_sheet.dart';
 import 'vacaciones_view_model.dart';
@@ -83,7 +83,9 @@ class DetalleSolicitudSheet extends ConsumerWidget {
     final colors = context.colors;
     final variant = colors.onSurfaceVariant;
     final usuario = ref.watch(usuarioActualProvider);
-    final acciones = AccionesSolicitud(s, usuario, BusinessClock.today());
+    // Observa el día de negocio: a medianoche los botones se actualizan.
+    final hoy = ref.watch(businessDayProvider);
+    final acciones = AccionesSolicitud(s, usuario, hoy);
     final (icono, color) = estiloEstadoSolicitud(context, s.estado);
 
     final resolvio = switch (s.estado) {
@@ -262,9 +264,7 @@ class DetalleSolicitudSheet extends ConsumerWidget {
         ],
         // Pendiente o aprobada pero ya iniciada: la API no permite editarla
         // ni anularla (debe ser antes de fechaDesde).
-        if (!acciones.alguna &&
-            s.estado.activa &&
-            !s.noIniciada(BusinessClock.today()))
+        if (!acciones.alguna && s.estado.activa && !s.noIniciada(hoy))
           nota(
             Icons.lock_clock_outlined,
             'Las vacaciones ya empezaron el ${Fmt.date(s.fechaDesde)}: '
@@ -397,6 +397,13 @@ class _AnularSolicitudSheetState extends ConsumerState<AnularSolicitudSheet> {
     final error = MotivoField.validar(_motivo.text, obligatorio: true);
     if (error != null) {
       setState(() => _error = error);
+      return;
+    }
+    final noAnulable = ref
+        .read(vacacionesViewModelProvider.notifier)
+        .motivoNoAnulable(widget.solicitud);
+    if (noAnulable != null) {
+      setState(() => _error = noAnulable);
       return;
     }
     setState(() {

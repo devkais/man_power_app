@@ -1,0 +1,26 @@
+{
+  "data": [
+    {
+      "fechaMarcacion": "2026-12-11T16:00:00.000Z",
+      "fuente": "MOVIL",
+      "dispositivo": null,
+      "sucursal": "Sucursal Centro",
+      "estado": "PENDIENTE",
+      "motivos": [
+        "PRECISION_BAJA"
+      ]
+    },
+    {
+      "fechaMarcacion": "2026-12-11T12:00:00.000Z",
+      "fuente": "BIOMETRICO",
+      "dispositivo": "Recepción",
+      "sucursal": null,
+      "estado": null,
+      "motivos": []
+    }
+  ],
+  "total": 2,
+  "page": 1,
+  "limit": 30,
+  "totalPages": 1
+}

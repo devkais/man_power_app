@@ -7,12 +7,13 @@ import 'package:man_power_app/core/network/network_providers.dart';
 import 'package:man_power_app/core/notifications/local_notifications.dart';
 import 'package:man_power_app/core/storage/token_storage.dart';
 import 'package:man_power_app/core/utils/business_clock.dart';
-import 'package:man_power_app/features/auth/presentation/auth_view_model.dart';
+import 'package:man_power_app/features/auth/public/providers.dart';
 import 'package:man_power_app/features/vacaciones/domain/vacaciones.dart';
 import 'package:man_power_app/features/vacaciones/presentation/vacaciones_view_model.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../support/fake_api_backend.dart';
+import '../../support/fake_equipo.dart';
 
 Future<void> _esperar() async {
   for (var i = 0; i < 20; i++) {
@@ -33,7 +34,10 @@ Future<ProviderContainer> _contenedor({
         prefs: prefs,
         config: const AppConfig(apiBaseUrl: 'https://test.local/api'),
       ),
-      apiTransportProvider.overrideWithValue(FakeApiBackend(latency: latencia)),
+      apiTransportProvider.overrideWithValue(
+        conEquipoAprobado(FakeApiBackend(latency: latencia)),
+      ),
+      equipoDePrueba(),
       tokenStorageProvider.overrideWithValue(MemoryTokenStorage()),
       localNotificationsProvider.overrideWithValue(
         const SilentLocalNotifications(),
@@ -48,14 +52,14 @@ void main() {
   test('un 401 tardío de otra sesión no cierra la sesión vigente', () async {
     final container = await _contenedor();
     final token = container.read(sessionTokenProvider.notifier);
-    token.set('token-a');
+    token.iniciar('token-a');
     final serieA = container.read(sesionIdProvider);
-    token.set('token-b');
+    token.iniciar('token-b');
     expect(container.read(sesionIdProvider), isNot(serieA));
 
-    token.expire('token-a');
+    token.expirar('token-a');
     expect(container.read(sessionTokenProvider), 'token-b');
-    token.expire('token-b');
+    token.expirar('token-b');
     expect(container.read(sessionTokenProvider), isNull);
   });
 

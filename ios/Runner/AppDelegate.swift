@@ -4,6 +4,12 @@ import UserNotifications
 
 @main
 @objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate {
+  /// Canal `kais/device` (identidad e integridad). Se retiene aquí.
+  private var deviceChannel: DeviceChannel?
+
+  /// Canales `kais/ubicacion` (posición para marcar). Se retiene aquí.
+  private var locationChannel: LocationChannel?
+
   override func application(
     _ application: UIApplication,
     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?
@@ -16,6 +22,12 @@ import UserNotifications
   func didInitializeImplicitFlutterEngine(_ engineBridge: FlutterImplicitEngineBridge) {
     GeneratedPluginRegistrant.register(with: engineBridge.pluginRegistry)
     registerAppearanceChannel(engineBridge.pluginRegistry)
+    if let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "KaisDevice") {
+      deviceChannel = DeviceChannel(messenger: registrar.messenger())
+    }
+    if let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "KaisLocation") {
+      locationChannel = LocationChannel(messenger: registrar.messenger())
+    }
   }
 
   /// Modo elegido en la app → ventanas de ESTA app (overrideUserInterfaceStyle,

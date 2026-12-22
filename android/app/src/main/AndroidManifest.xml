@@ -1,5 +1,12 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Marcación: ubicación precisa solo mientras se usa (nada en segundo
+         plano) y huella o rostro. -->
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <uses-permission android:name="android.permission.USE_BIOMETRIC" />
+    <!-- Sin GPS el teléfono también puede instalar la app. -->
+    <uses-feature android:name="android.hardware.location.gps" android:required="false" />
     <!-- Recordatorios: reprogramar los avisos después de reiniciar. -->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <!-- Avisos a la hora exacta (entrada 5 min antes). Sin él se usa inexacto. -->
@@ -60,6 +67,13 @@
                 <action android:name="com.htc.intent.action.QUICKBOOT_POWERON" />
             </intent-filter>
         </receiver>
+        <!-- Play Integrity: número del proyecto de Google Cloud vinculado en
+             Play Console. Llega de la variable GOOGLE_CLOUD_PROJECT_NUMBER (dart-define)
+             (ver app/build.gradle.kts). Vacío: la integridad queda no
+             disponible y la marca se envía sin token. -->
+        <meta-data
+            android:name="com.kais.man_power_app.GOOGLE_CLOUD_PROJECT_NUMBER"
+            android:value="${googleCloudProjectNumber}" />
         <!-- Don't delete the meta-data below.
              This is used by the Flutter tool to generate GeneratedPluginRegistrant.java -->
         <meta-data

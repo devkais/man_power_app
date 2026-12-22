@@ -1,0 +1,44 @@
+{
+  "data": [
+    {
+      "fechaMarcacion": "2026-12-08T21:09:00.000Z",
+      "fuente": "MOVIL",
+      "dispositivo": null,
+      "sucursal": "Sucursal Centro",
+      "estado": "VALIDA",
+      "motivos": []
+    },
+    {
+      "fechaMarcacion": "2026-12-08T17:03:12.345Z",
+      "fuente": "BIOMETRICO",
+      "dispositivo": "Recepción",
+      "sucursal": null,
+      "estado": null,
+      "motivos": []
+    },
+    {
+      "fechaMarcacion": "2026-12-08T16:01:00.000Z",
+      "fuente": "MOVIL",
+      "dispositivo": null,
+      "sucursal": "Sucursal Centro",
+      "estado": "APROBADA",
+      "motivos": [
+        "PRECISION_BAJA"
+      ]
+    },
+    {
+      "fechaMarcacion": "2026-12-08T11:53:00.000Z",
+      "fuente": "MOVIL",
+      "dispositivo": null,
+      "sucursal": "Sucursal Centro",
+      "estado": "RECHAZADA",
+      "motivos": [
+        "FUERA_DE_RADIO"
+      ]
+    }
+  ],
+  "total": 4,
+  "page": 1,
+  "limit": 30,
+  "totalPages": 1
+}

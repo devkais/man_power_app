@@ -99,6 +99,16 @@ import
           }
         }
       }
+      // public/ solo tiene domain.dart, providers.dart y ui.dart, y sus
+      // exports delimitan los símbolos con `show`.
+      if (o.capa == _Capa.publica) {
+        if (o.publico == null) {
+          violaciones.add(_Violacion(_publicoNombres, origen, '(nombre)'));
+        }
+        for (final e in exportsSinShow(codigoDe(origen))) {
+          violaciones.add(_Violacion(_exportsConShow, origen, e));
+        }
+      }
       // Convención de nombres en features/<x>/presentation/.
       if (o.capa == _Capa.presentation && o.rol != _Rol.vista) {
         if (o.rol == null || origen.endsWith('_controller.dart')) {
@@ -107,6 +117,286 @@ import
       }
     }
     _comprobar(violaciones);
+  });
+
+  group('las reglas detectan una infracción (casos negativos en memoria)', () {
+    bool infringe(String regla, String origen, String destino) => _reglas
+        .firstWhere((r) => r.nombre == regla)
+        .prohibe(_Ubicacion(origen), destino);
+
+    test('core/ y shared/ no importan funcionalidades; features/ no importa '
+        'app/', () {
+      for (final (origen, destino) in [
+        ('core/network/a.dart', 'features/auth/public/providers.dart'),
+        ('shared/presentation/a.dart', 'features/auth/public/ui.dart'),
+        ('features/x/presentation/x_page.dart', 'app/router/app_routes.dart'),
+      ]) {
+        expect(infringe(_direccion, origen, destino), isTrue, reason: origen);
+      }
+      expect(
+        infringe(_direccion, 'app/app.dart', 'features/auth/public/ui.dart'),
+        isFalse,
+      );
+    });
+
+    test('el dominio no importa Riverpod, Flutter UI ni datos', () {
+      const d = 'features/x/domain/a.dart';
+      for (final destino in [
+        'package:flutter_riverpod/flutter_riverpod.dart',
+        'package:flutter/material.dart',
+        'features/x/data/api_x_repository.dart',
+        'features/x/presentation/x_view_model.dart',
+      ]) {
+        expect(infringe(_dominioPuro, d, destino), isTrue, reason: destino);
+      }
+      expect(
+        infringe(_dominioPuro, d, 'package:flutter/foundation.dart'),
+        isFalse,
+      );
+    });
+
+    test('Views, ViewModels y data/ respetan su dirección', () {
+      expect(
+        infringe(
+          _vistaSinData,
+          'features/x/presentation/widgets/w.dart',
+          'features/x/data/api_x_repository.dart',
+        ),
+        isTrue,
+      );
+      expect(
+        infringe(
+          _logicaSinVista,
+          'features/x/presentation/x_view_model.dart',
+          'features/x/presentation/x_page.dart',
+        ),
+        isTrue,
+      );
+      expect(
+        infringe(
+          _dataSinPresentation,
+          'features/x/data/x_store.dart',
+          'features/x/presentation/x_providers.dart',
+        ),
+        isTrue,
+      );
+    });
+
+    test('Marcación usa Asistencias solo por su API pública', () {
+      const vm = 'features/marcacion_movil/presentation/x_view_model.dart';
+      for (final destino in [
+        'features/asistencias/domain/asistencia.dart',
+        'features/asistencias/presentation/asistencias_providers.dart',
+      ]) {
+        expect(infringe(_soloPublico, vm, destino), isTrue, reason: destino);
+      }
+      expect(
+        infringe(_soloPublico, vm, 'features/asistencias/public/domain.dart'),
+        isFalse,
+      );
+      expect(
+        infringe(
+          _entreModulos,
+          vm,
+          'features/asistencias/data/api_asistencias_repository.dart',
+        ),
+        isTrue,
+      );
+    });
+
+    test('lib/ no importa código de pruebas', () {
+      for (final destino in [
+        leerImports(
+          "import '../../test/support/fake_api_backend.dart';",
+          desde: 'app/bootstrap.dart',
+        ).single,
+        'package:flutter_test/flutter_test.dart',
+        'package:integration_test/integration_test.dart',
+      ]) {
+        expect(
+          infringe(_sinPruebas, 'app/bootstrap.dart', destino),
+          isTrue,
+          reason: destino,
+        );
+      }
+      expect(
+        infringe(_sinPruebas, 'app/bootstrap.dart', 'core/config/a.dart'),
+        isFalse,
+      );
+    });
+
+    test('detecta ciclos entre carpetas', () {
+      expect(
+        _ciclos({
+          'features/a': {'features/b'},
+          'features/b': {'shared'},
+          'shared': {'features/a'},
+        }),
+        hasLength(1),
+      );
+      expect(
+        _ciclos({
+          'app': {'shared'},
+          'shared': {'core'},
+        }),
+        isEmpty,
+      );
+    });
+
+    test('el dominio no importa infraestructura ni plugins', () {
+      const d = 'features/x/domain/a.dart';
+      for (final destino in [
+        'core/platform/device_channel.dart',
+        'core/network/api_client.dart',
+        'core/storage/token_storage.dart',
+        'package:geolocator/geolocator.dart',
+        'package:local_auth/local_auth.dart',
+        'package:permission_handler/permission_handler.dart',
+        'package:flutter/services.dart',
+      ]) {
+        expect(infringe(_dominioSinInfra, d, destino), isTrue, reason: destino);
+      }
+      expect(
+        infringe(_dominioSinInfra, d, 'core/utils/json_reader.dart'),
+        isFalse,
+      );
+    });
+
+    test('el dominio no importa public/providers.dart ni public/ui.dart', () {
+      const d = 'features/x/domain/a.dart';
+      expect(
+        infringe(
+          _dominioSinPublicoDeVista,
+          d,
+          'features/auth/public/providers.dart',
+        ),
+        isTrue,
+      );
+      expect(
+        infringe(_dominioSinPublicoDeVista, d, 'features/auth/public/ui.dart'),
+        isTrue,
+      );
+      expect(
+        infringe(
+          _dominioSinPublicoDeVista,
+          d,
+          'features/auth/public/domain.dart',
+        ),
+        isFalse,
+      );
+    });
+
+    test('un ViewModel no importa public/ui.dart', () {
+      const vm = 'features/x/presentation/x_view_model.dart';
+      expect(
+        infringe(_viewModelSinUi, vm, 'features/auth/public/ui.dart'),
+        isTrue,
+      );
+      expect(
+        infringe(_viewModelSinUi, vm, 'features/auth/public/providers.dart'),
+        isFalse,
+      );
+    });
+
+    test('public/ no expone data/', () {
+      expect(
+        infringe(
+          _publicoSinData,
+          'features/auth/public/providers.dart',
+          'features/auth/data/api_auth_repository.dart',
+        ),
+        isTrue,
+      );
+    });
+
+    test('cada archivo de public/ expone solo su capa', () {
+      const dominio = 'features/auth/public/domain.dart';
+      const providers = 'features/auth/public/providers.dart';
+      const vm = 'features/auth/presentation/auth_view_model.dart';
+      const vista = 'features/auth/presentation/login_page.dart';
+      expect(infringe(_publicoPorCapa, dominio, vm), isTrue);
+      expect(infringe(_publicoPorCapa, dominio, vista), isTrue);
+      expect(infringe(_publicoPorCapa, providers, vista), isTrue);
+      expect(infringe(_publicoPorCapa, providers, vm), isFalse);
+      expect(
+        infringe(_publicoPorCapa, dominio, 'features/auth/domain/usuario.dart'),
+        isFalse,
+      );
+    });
+
+    test('una View no importa servicios nativos', () {
+      const v = 'features/x/presentation/x_page.dart';
+      expect(
+        infringe(_vistaSinNativos, v, 'core/platform/device_channel.dart'),
+        isTrue,
+      );
+      expect(
+        infringe(_vistaSinNativos, v, 'package:geolocator/geolocator.dart'),
+        isTrue,
+      );
+      expect(
+        infringe(_vistaSinNativos, v, 'package:local_auth/local_auth.dart'),
+        isTrue,
+      );
+      expect(
+        infringe(_vistaSinNativos, v, 'core/widgets/widgets.dart'),
+        isFalse,
+      );
+    });
+
+    test('Auth solo se importa desde su public/ (también desde el router)', () {
+      const router = 'app/router/app_router.dart';
+      expect(
+        infringe(
+          _authSoloPublica,
+          router,
+          'features/auth/presentation/login_page.dart',
+        ),
+        isTrue,
+      );
+      expect(
+        infringe(
+          _authSoloPublica,
+          'features/vacaciones/presentation/v.dart',
+          'features/auth/domain/usuario.dart',
+        ),
+        isTrue,
+      );
+      expect(
+        infringe(_authSoloPublica, router, 'features/auth/public/ui.dart'),
+        isFalse,
+      );
+      expect(
+        infringe(
+          _authSoloPublica,
+          'features/auth/presentation/login_page.dart',
+          'features/auth/domain/usuario.dart',
+        ),
+        isFalse,
+      );
+    });
+
+    test('los exports de public/ deben usar show', () {
+      expect(
+        exportsSinShow("export '../domain/a.dart';\nexport 'b.dart' show B;"),
+        ['../domain/a.dart'],
+      );
+      expect(exportsSinShow("export 'b.dart'\n    show B, C;"), isEmpty);
+      expect(exportsSinShow("export 'b.dart' hide B;"), ['b.dart']);
+    });
+
+    test('los archivos de public/ se clasifican por nombre', () {
+      expect(
+        _Ubicacion('features/auth/public/domain.dart').publico,
+        _Publico.domain,
+      );
+      expect(
+        _Ubicacion('features/auth/public/providers.dart').publico,
+        _Publico.providers,
+      );
+      expect(_Ubicacion('features/auth/public/ui.dart').publico, _Publico.ui);
+      expect(_Ubicacion('features/auth/public/otro.dart').publico, isNull);
+    });
   });
 
   test('sin ciclos entre carpetas (core, shared, app y cada módulo)', () {
@@ -243,6 +533,13 @@ List<String> leerImports(String codigo, {required String desde}) {
   ];
 }
 
+/// `export` de [codigo] que no delimita sus símbolos con `show`.
+List<String> exportsSinShow(String codigo) => [
+  for (final d in _directiva.allMatches(codigo))
+    if (d.group(1) == 'export' && !RegExp(r'\bshow\b').hasMatch(d.group(4)!))
+      d.group(3)!,
+];
+
 String _normalizar(String uri, Uri carpeta) {
   if (uri.startsWith('package:man_power_app/')) {
     return uri.substring('package:man_power_app/'.length);
@@ -269,8 +566,14 @@ enum _Capa {
   domain,
   data,
   presentation,
+
+  /// `features/<x>/public/*.dart`: la API que un módulo ofrece a los demás.
+  publica,
   otra,
 }
+
+/// Archivo de `public/`: `domain.dart`, `providers.dart` o `ui.dart`.
+enum _Publico { domain, providers, ui }
 
 /// Papel de un archivo de `presentation/`: View o lógica (ViewModel,
 /// providers, coordinador, estado).
@@ -305,6 +608,7 @@ class _Ubicacion {
           'domain' => _Capa.domain,
           'data' => _Capa.data,
           'presentation' => _Capa.presentation,
+          'public' => _Capa.publica,
           _ => _Capa.otra,
         };
     }
@@ -330,6 +634,17 @@ class _Ubicacion {
       return _Rol.logica;
     }
     return null;
+  }
+
+  /// Solo para archivos de `features/<x>/public/`.
+  _Publico? get publico {
+    if (capa != _Capa.publica) return null;
+    return switch (partes.last) {
+      'domain.dart' => _Publico.domain,
+      'providers.dart' => _Publico.providers,
+      'ui.dart' => _Publico.ui,
+      _ => null,
+    };
   }
 
   bool get esPagina => partes.last.endsWith('_page.dart');
@@ -371,6 +686,45 @@ const _soloPublico =
     'Si un módulo tiene public/, los demás módulos y app/ (salvo el router, '
     'que arma las páginas) lo usan solo desde ahí';
 
+const _dominioSinInfra =
+    'domain/ no importa core/platform, core/network, core/storage ni plugins '
+    'de ubicación, biometría o almacenamiento';
+const _sinPruebas = 'lib/ no importa código de pruebas (ni las simulaciones)';
+const _dominioSinPublicoDeVista =
+    'domain/ no importa public/providers.dart ni public/ui.dart de otro módulo';
+const _viewModelSinUi = 'Un ViewModel o provider no importa public/ui.dart';
+const _publicoSinData = 'public/ no expone data/';
+const _publicoPorCapa =
+    'public/domain.dart solo expone domain/ y public/providers.dart no expone '
+    'Views';
+const _publicoNombres =
+    'public/ solo contiene domain.dart, providers.dart y ui.dart';
+const _exportsConShow = 'Los exports de public/ delimitan símbolos con show';
+const _vistaSinNativos =
+    'Una View no importa servicios nativos (core/platform, plugins de '
+    'ubicación o biometría)';
+const _authSoloPublica =
+    'Auth se consume solo desde features/auth/public/ (también el router)';
+
+/// Plugins que el dominio nunca debe tocar (ubicación, biometría, almacenes).
+const _pluginsNativos = [
+  'package:geolocator',
+  'package:location/',
+  'package:permission_handler',
+  'package:local_auth',
+];
+const _pluginsDeAlmacenamiento = [
+  'package:flutter_secure_storage/',
+  'package:shared_preferences/',
+  'package:http/',
+  // Canales nativos (`MethodChannel`): van en data/ o core/platform.
+  'package:flutter/services.dart',
+];
+
+bool _nativo(String d) => _pluginsNativos.any(d.startsWith);
+bool _infra(String d) =>
+    _nativo(d) || _pluginsDeAlmacenamiento.any(d.startsWith);
+
 /// Módulos que ya exponen su API en `features/<x>/public/`.
 final _conPublico = {
   for (final d in Directory('lib/features').listSync().whereType<Directory>())
@@ -388,6 +742,52 @@ bool _riverpod(String d) =>
     d.startsWith('package:riverpod/');
 
 final _reglas = <_Regla>[
+  _Regla(_dominioSinInfra, (o, d) {
+    if (o.capa != _Capa.domain && o.capa != _Capa.sharedDomain) return false;
+    return d.startsWith('core/platform/') ||
+        d.startsWith('core/network/') ||
+        d.startsWith('core/storage/') ||
+        _infra(d);
+  }),
+  _Regla(_sinPruebas, (o, d) {
+    return d.startsWith('/test/') ||
+        d.startsWith('/integration_test/') ||
+        d.startsWith('package:flutter_test/') ||
+        d.startsWith('package:integration_test/');
+  }),
+  _Regla(_dominioSinPublicoDeVista, (o, d) {
+    if (o.capa != _Capa.domain && o.capa != _Capa.sharedDomain) return false;
+    final p = _Ubicacion(d).publico;
+    return p == _Publico.providers || p == _Publico.ui;
+  }),
+  _Regla(_viewModelSinUi, (o, d) {
+    return o.rol == _Rol.logica && _Ubicacion(d).publico == _Publico.ui;
+  }),
+  _Regla(_publicoSinData, (o, d) {
+    return o.capa == _Capa.publica && _Ubicacion(d).capa == _Capa.data;
+  }),
+  // Sin esto, exportar un provider desde public/domain.dart (o una View desde
+  // public/providers.dart) esquivaría las reglas del dominio y del ViewModel.
+  _Regla(_publicoPorCapa, (o, d) {
+    final destino = _Ubicacion(d);
+    return switch (o.publico) {
+      _Publico.domain =>
+        destino.capa != _Capa.domain && destino.capa != _Capa.sharedDomain,
+      _Publico.providers =>
+        destino.rol == _Rol.vista || destino.publico == _Publico.ui,
+      _ => false,
+    };
+  }),
+  _Regla(_vistaSinNativos, (o, d) {
+    return o.rol == _Rol.vista &&
+        (d.startsWith('core/platform/') || _nativo(d));
+  }),
+  _Regla(_authSoloPublica, (o, d) {
+    final destino = _Ubicacion(d);
+    return destino.modulo == 'auth' &&
+        o.modulo != 'auth' &&
+        destino.partes[2] != 'public';
+  }),
   _Regla(_vistaSinData, (o, d) {
     return o.rol == _Rol.vista && _Ubicacion(d).capa == _Capa.data;
   }),

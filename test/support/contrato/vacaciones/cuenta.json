@@ -1,0 +1,38 @@
+{
+  "saldo": {
+    "cuentaId": 21,
+    "empleadoId": 118,
+    "empleadoNombre": "Luz Ejemplo",
+    "saldo": 15,
+    "saldoNegativo": false,
+    "deudaAnticipada": 0,
+    "totalAdquirido": 15,
+    "totalAjustes": 0,
+    "periodos": [
+      {
+        "periodoId": 11,
+        "aniversario": 1,
+        "fechaAdquisicion": "2026-01-01",
+        "diasOtorgados": 15,
+        "diasConsumidos": 0,
+        "diasDisponibles": 15
+      }
+    ],
+    "movimientos": [
+      {
+        "id": 1,
+        "tipo": "ADQUISICION",
+        "dias": 15,
+        "saldoAnterior": 0,
+        "saldoPosterior": 15,
+        "fechaEfectiva": "2026-01-01",
+        "motivo": "Adquisición anual",
+        "registradoPor": null,
+        "fechaCreacion": "2026-01-01T12:00:00.000Z",
+        "movimientoReversadoId": null,
+        "revertido": false,
+        "puedeReversar": false
+      }
+    ]
+  }
+}

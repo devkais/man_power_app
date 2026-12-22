@@ -5,10 +5,11 @@ library;
 
 export '../presentation/asistencias_providers.dart'
     show
+        jornadaEnVivoProvider,
         jornadaHoyProvider,
-        marcacionesHoyProvider,
-        marcasHoyProvider,
         periodoRecienteProvider,
         refrescarAsistenciasProvider,
+        registrosHoyProvider,
+        registrosPeriodoProvider,
         reporteAsistenciasProvider,
         tramosReferenciaProvider;

@@ -4,6 +4,8 @@ import 'package:flutter_riverpod/misc.dart';
 
 import '../../../core/network/network_providers.dart';
 import '../../../core/storage/preferences.dart';
+import '../../../core/utils/business_clock.dart';
+import '../../../core/utils/business_day.dart';
 import '../../../shared/domain/avisos/aviso.dart';
 import '../data/avisos_store.dart';
 
@@ -57,7 +59,7 @@ class EstadosAvisosController extends Notifier<Map<String, EstadoAviso>> {
     if (cuenta == null) return const {};
     final registros = ref
         .read(avisosStoreProvider)
-        .leer(cuenta, ahora: DateTime.now());
+        .leer(cuenta, ahora: BusinessClock.now());
     return {
       for (final MapEntry(:key, :value) in registros.entries)
         key: EstadoAviso(
@@ -79,7 +81,7 @@ class EstadosAvisosController extends Notifier<Map<String, EstadoAviso>> {
     state = {...state, id: cambio(de(id))};
     final cuenta = _cuenta;
     if (cuenta == null) return;
-    final ahora = DateTime.now();
+    final ahora = BusinessClock.now();
     _tocados[id] = ahora;
     final store = ref.read(avisosStoreProvider);
     final previos = store.leer(cuenta, ahora: ahora);
@@ -110,7 +112,10 @@ final estadosAvisosProvider =
 /// Avisos vigentes y no descartados, sin duplicados y en orden de prioridad.
 final avisosProvider = Provider.autoDispose<List<Aviso>>((ref) {
   final estados = ref.watch(estadosAvisosProvider);
-  final ahora = DateTime.now();
+  // Hora de negocio (Bolivia), igual que `Aviso.vence`. Se vuelve a evaluar
+  // al cambiar el día de negocio; los avisos vencen a medianoche.
+  ref.watch(businessDayProvider);
+  final ahora = BusinessClock.now();
   final porId = <String, Aviso>{};
   for (final fuente in ref.watch(fuentesDeAvisosProvider)) {
     for (final aviso in ref.watch(fuente)) {

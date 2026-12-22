@@ -1,0 +1,80 @@
+[
+  {
+    "id": 26,
+    "cuentaId": 21,
+    "empleadoId": 118,
+    "empleadoNombre": "Luz Ejemplo",
+    "departamentoId": null,
+    "departamento": null,
+    "tipoVacacionId": 1,
+    "tipoVacacionCodigo": "VA",
+    "tipoVacacionNombre": "Vacación anual",
+    "descuentaSaldo": true,
+    "origen": "SOLICITADA",
+    "estado": "PENDIENTE",
+    "cantidadDias": 1.5,
+    "fechaDesde": "2030-01-14",
+    "fechaHasta": "2030-01-15",
+    "motivoSolicitud": "Descanso anual",
+    "motivoResolucion": null,
+    "resueltoPor": null,
+    "fechaResolucion": null,
+    "movimientoId": null,
+    "reprogramadaDesdeId": 25,
+    "reprogramadaAId": null,
+    "fechaCreacion": "2026-12-12T12:00:00.000Z",
+    "dias": [
+      {
+        "id": 3,
+        "fecha": "2030-01-14",
+        "cantidad": 1,
+        "jornada": "COMPLETA"
+      },
+      {
+        "id": 4,
+        "fecha": "2030-01-15",
+        "cantidad": 0.5,
+        "jornada": "MANANA"
+      }
+    ]
+  },
+  {
+    "id": 25,
+    "cuentaId": 21,
+    "empleadoId": 118,
+    "empleadoNombre": "Luz Ejemplo",
+    "departamentoId": null,
+    "departamento": null,
+    "tipoVacacionId": 1,
+    "tipoVacacionCodigo": "VA",
+    "tipoVacacionNombre": "Vacación anual",
+    "descuentaSaldo": true,
+    "origen": "SOLICITADA",
+    "estado": "REPROGRAMADA",
+    "cantidadDias": 1.5,
+    "fechaDesde": "2030-01-07",
+    "fechaHasta": "2030-01-08",
+    "motivoSolicitud": "Descanso anual",
+    "motivoResolucion": "Cambio de fechas",
+    "resueltoPor": "Luz Ejemplo",
+    "fechaResolucion": "2026-12-12T12:00:00.000Z",
+    "movimientoId": null,
+    "reprogramadaDesdeId": null,
+    "reprogramadaAId": 26,
+    "fechaCreacion": "2026-12-11T12:00:00.000Z",
+    "dias": [
+      {
+        "id": 1,
+        "fecha": "2030-01-07",
+        "cantidad": 1,
+        "jornada": "COMPLETA"
+      },
+      {
+        "id": 2,
+        "fecha": "2030-01-08",
+        "cantidad": 0.5,
+        "jornada": "MANANA"
+      }
+    ]
+  }
+]

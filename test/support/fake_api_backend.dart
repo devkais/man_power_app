@@ -1,135 +1,246 @@
+import 'dart:async';
+import 'dart:collection';
 import 'dart:convert';
+import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:man_power_app/core/network/api_transport.dart';
-import 'package:man_power_app/core/utils/business_clock.dart';
 import 'package:man_power_app/core/utils/clock_time.dart';
-import 'package:man_power_app/core/utils/dates.dart';
+
+import 'fake_server_clock.dart';
+
+export 'fake_server_clock.dart';
+
+part 'fake_auth.dart';
+part 'fake_marcacion.dart';
 
 /// Latencia simulada de red.
 const fakeLatency = Duration(milliseconds: 350);
 
-/// Backend en memoria que responde con el mismo contrato JSON que la API
-/// real, solo para pruebas. Mantiene estado: crear, editar,
-/// anular y reprogramar solicitudes se refleja en las siguientes consultas.
+/// La prueba puede omitir el procesamiento o retener su respuesta ya generada.
+typedef Intercepcion = FutureOr<ApiResponse> Function(
+  ApiResponse Function() procesar,
+);
+
+/// Transporte de pruebas en memoria. No reenvía peticiones a la red.
 class FakeApiBackend implements ApiTransport {
-  FakeApiBackend({this.latency = fakeLatency}) {
-    _sembrarVacaciones();
-  }
+  FakeApiBackend({
+    this.latency = fakeLatency,
+    FakeServerClock? reloj,
+    this.dispositivoVinculado = true,
+    this.vigenciaMarcacionMovil,
+  }) : reloj = reloj ?? FakeServerClock();
 
   final Duration latency;
+  final FakeServerClock reloj;
 
-  static const _token = 'mock-access-token';
-  static const _empleadoId = 1042;
+  /// Si hay un reloj biométrico asociado al empleado. Sin él no hay marcas
+  /// del reloj, pero sí puede haberlas del celular.
+  final bool dispositivoVinculado;
 
-  static const Map<String, dynamic> _usuario = {
-    'id': 3,
-    'nombre': 'Mariana',
-    'apellido': 'García',
-    'username': 'mgarcia',
-    'email': 'mgarcia@kais.com',
-    'rol': 'USUARIO',
-    'estado': 'activo',
-    'empleadoId': _empleadoId,
-    'roles': [
-      {'id': 12, 'nombre': 'Empleado móvil'},
-    ],
-    'permisos': [
-      'vacaciones.personales.ver',
-      'vacaciones.personales.crear',
-      'vacaciones.personales.editar',
-      'vacaciones.personales.anular',
-      'vacaciones.personales.programar',
-    ],
-  };
+  /// Fecha (día de Bolivia) desde la cual RRHH hace valer las marcas del
+  /// celular en la jornada. Antes se guardan y salen en el historial, pero no
+  /// entran en `detalleTramos`. `null` = vigente desde siempre.
+  DateTime? vigenciaMarcacionMovil;
+  late final auth = FakeAuth(reloj);
+  final _empleados = <int, _DatosEmpleado>{};
+  final _marcas = <int, FakeMarcacion>{};
+  final _planes = <(String, String), Queue<Intercepcion>>{};
 
-  final List<Map<String, dynamic>> _solicitudes = [];
-  final List<Map<String, dynamic>> _movimientos = [];
-  int _siguienteSolicitud = 26;
+  FakeMarcacion marcacion(int empleadoId) =>
+      _marcas.putIfAbsent(empleadoId, () => FakeMarcacion(reloj, empleadoId));
 
-  /// Simula que Recursos Humanos resuelve una solicitud (p. ej. APROBADA).
-  void resolverSolicitud(int id, String estado) {
-    final s = _solicitudes.firstWhere((s) => s['id'] == id);
-    s['estado'] = estado;
-    s['resueltoPor'] = 'Recursos Humanos';
+  _DatosEmpleado _datos(Map<String, dynamic> usuario) {
+    final id = usuario['empleadoId'];
+    if (id is! int) {
+      throw const _MockError(
+        403,
+        'Tu usuario no está vinculado a un empleado. Comunícate con Recursos Humanos.',
+        code: 'EMPLEADO_NO_VINCULADO',
+      );
+    }
+    return _empleados.putIfAbsent(
+      id,
+      () => _DatosEmpleado(
+        usuario,
+        marcacion(id),
+        dispositivoVinculado,
+        () => vigenciaMarcacionMovil,
+      ),
+    );
   }
 
-  /// Si es `true`, la consulta de solicitudes responde con error 500.
-  bool fallarSolicitudes = false;
-  int _siguienteDetalle = 400;
+  /// Simula la decisión de RRHH sobre una solicitud de la cuenta indicada.
+  void resolverSolicitud(
+    int id,
+    String estado, {
+    String username = 'mgarcia',
+  }) => _datos(auth.perfil(username)).resolverSolicitud(id, estado);
 
-  // ── Enrutado ─────────────────────────────────────────────────────────────
+  /// Permite ensayar reintentos consecutivos de esta consulta.
+  bool fallarSolicitudes = false;
+
+  /// Se consume una vez, en orden de llegada para este método y ruta.
+  /// Para perder la respuesta después de guardar, llamar primero a procesar().
+  void interceptarSiguiente(String metodo, String ruta, Intercepcion accion) =>
+      (_planes[(metodo, ruta)] ??= Queue()).add(accion);
 
   @override
   Future<ApiResponse> send(ApiRequest r) async {
+    final cola = _planes[(r.method, r.path)];
+    final accion = cola == null || cola.isEmpty ? null : cola.removeFirst();
     await Future<void>.delayed(latency);
-    try {
-      return _route(r);
-    } on _MockError catch (e) {
-      return _error(e.status, e.message);
-    }
+    if (accion == null) return _procesar(r);
+    return accion(() => _procesar(r));
   }
 
+  ApiResponse _procesar(ApiRequest r) {
+    final ApiResponse res;
+    try {
+      res = _route(r);
+    } on _MockError catch (e) {
+      return _fechar(e.respuesta());
+    }
+    return _fechar(res);
+  }
+
+  ApiResponse _fechar(ApiResponse res) => ApiResponse(
+    res.statusCode,
+    res.body,
+    {'date': HttpDate.format(reloj.nowUtc), ...res.headers},
+  );
+
   ApiResponse _route(ApiRequest r) {
-    final path = r.path;
+    if (r.body != null && r.body is! Map<String, dynamic>) {
+      throw const _MockError(400, 'El cuerpo debe ser un objeto JSON');
+    }
     final body = (r.body as Map<String, dynamic>?) ?? const {};
-
-    if (r.method == 'POST' && path == '/auth/login') return _login(body);
-    if (r.headers['Authorization'] != 'Bearer $_token') {
-      throw const _MockError(401, 'Unauthorized');
+    final ruta = (r.method, r.path);
+    if (ruta == ('POST', '/auth/login')) return auth.login(body);
+    final sesion = auth.autenticar(r);
+    if (r.body != null &&
+        (r.method == 'GET' ||
+            const {
+              '/auth/refresh',
+              '/auth/logout',
+              '/movil/marcacion/desafio',
+            }.contains(r.path))) {
+      throw const _MockError(400, 'Esta operación no admite cuerpo');
     }
-
-    switch ((r.method, path)) {
+    switch (ruta) {
       case ('GET', '/auth/me'):
-        return _json(_usuario);
+        return _json(sesion.usuario);
+      case ('POST', '/auth/refresh'):
+        return auth.renovar(sesion);
       case ('POST', '/auth/logout'):
+        auth.cerrar(sesion);
         return const ApiResponse(204);
-      case ('GET', '/mis-asistencias'):
-        return _json(_reporte(_periodo(r.query)));
-      case ('GET', '/mis-asistencias/marcaciones'):
-        return _json(_marcaciones(r.query));
-      case ('GET', '/vacaciones/mi-cuenta'):
-        return _json(_cuenta());
-      case ('GET', '/vacaciones/mis-solicitudes') when fallarSolicitudes:
-        return _error(500, 'Error interno');
-      case ('GET', '/vacaciones/mis-solicitudes'):
-        return _json(_solicitudes.reversed.toList());
-      case ('POST', '/vacaciones/solicitudes'):
-        return _json(_crear(body), 201);
     }
 
+    final usuario = sesion.usuario;
+    final equipo = sesion.installationId;
+    // Se comprueba antes que el empleado (orden del contrato).
+    if (r.path.startsWith('/movil/') && equipo == null) throw _equipoRequerido;
+    final datos = _datos(usuario);
+    if (r.path.startsWith('/movil/')) {
+      switch (ruta) {
+        case ('GET', '/movil/marcacion/contexto'):
+          return datos.movil.contexto(datos.ultimaMarca);
+        case ('POST', '/movil/marcacion/desafio'):
+          return datos.movil.desafio(equipo!);
+        case ('POST', '/movil/marcaciones'):
+          return datos.movil.registrar(equipo!, body);
+      }
+    }
+    void exigir(String permiso) {
+      if (!(usuario['permisos'] as List).contains(
+        'vacaciones.personales.$permiso',
+      )) {
+        throw const _MockError(403, 'Permiso insuficiente');
+      }
+    }
+
+    switch (ruta) {
+      case ('GET', '/mis-asistencias'):
+        return _json(datos._reporte(datos._periodo(r.query)));
+      case ('GET', '/mis-asistencias/marcaciones'):
+        return _json(datos._marcaciones(r.query));
+      case ('GET', '/vacaciones/mi-cuenta'):
+        exigir('ver');
+        return _json(datos._cuenta());
+      case ('GET', '/vacaciones/mis-solicitudes'):
+        exigir('ver');
+        if (fallarSolicitudes) throw const _MockError(500, 'Error interno');
+        return _json(datos._solicitudes.reversed.toList());
+      case ('POST', '/vacaciones/solicitudes'):
+        exigir('crear');
+        return _json(datos._crear(body), 201);
+    }
     final m = RegExp(
       r'^/vacaciones/mis-solicitudes/(\d+)(/anular|/reprogramar)?$',
-    ).firstMatch(path);
+    ).firstMatch(r.path);
     if (m != null) {
       final id = int.parse(m.group(1)!);
       switch ((r.method, m.group(2))) {
         case ('PATCH', null):
-          return _json(_editar(id, body));
+          exigir('editar');
+          return _json(datos._editar(id, body));
         case ('POST', '/anular'):
-          return _json(_anular(id, body), 201);
+          exigir('anular');
+          return _json(datos._anular(id, body), 201);
         case ('POST', '/reprogramar'):
-          return _json(_reprogramar(id, body), 201);
+          exigir('programar');
+          return _json(datos._reprogramar(id, body), 201);
       }
     }
-    throw _MockError(404, 'Cannot ${r.method} $path');
+    throw _MockError(404, 'Cannot ${r.method} ${r.path}');
+  }
+}
+
+/// Marcas computadas de una jornada: (hora, fuente) de la entrada y la salida
+/// de cada tramo, y cuántas marcas cuentan en total.
+class _MarcasDia {
+  const _MarcasDia(this.pares, this.cantidad);
+
+  final List<((ClockTime?, String?), (ClockTime?, String?))> pares;
+  final int cantidad;
+}
+
+/// Cada empleado conserva sus datos entre sesiones. Nunca se selecciona
+/// por una variable global de «último login» ni por un ID de la petición.
+class _DatosEmpleado {
+  _DatosEmpleado(
+    Map<String, dynamic> usuario,
+    this.movil,
+    this.dispositivoVinculado,
+    this._vigenciaMovil,
+  ) : _empleadoId = usuario['empleadoId'] as int,
+      _cuentaId = usuario['id'] as int,
+      _nombre = usuario['nombre'] as String,
+      _apellido = usuario['apellido'] as String {
+    _sembrarVacaciones();
   }
 
-  // ── Auth ─────────────────────────────────────────────────────────────────
+  final FakeMarcacion movil;
+  final bool dispositivoVinculado;
+  final DateTime? Function() _vigenciaMovil;
+  FakeServerClock get reloj => movil.reloj;
+  final int _empleadoId;
+  final int _cuentaId;
+  final String _nombre;
+  final String _apellido;
+  String get _nombreCompleto => '$_nombre $_apellido';
 
-  ApiResponse _login(Map<String, dynamic> body) {
-    final username = '${body['username'] ?? ''}'.trim();
-    final password = '${body['password'] ?? ''}';
-    if (username.isEmpty || password.isEmpty) {
-      throw const _MockError(400, 'Revisa los campos marcados del formulario');
-    }
-    if (password.length < 4) {
-      throw const _MockError(401, 'Credenciales invalidas');
-    }
-    return _json({
-      'accessToken': _token,
-      'user': _usuario,
-      'usuario': _usuario,
-    });
+  final List<Map<String, dynamic>> _solicitudes = [];
+  final List<Map<String, dynamic>> _movimientos = [];
+  int _siguienteSolicitud = 26;
+  int _siguienteDetalle = 400;
+
+  void resolverSolicitud(int id, String estado) {
+    final s = _propia(id);
+    s['estado'] = estado;
+    s['resueltoPor'] = 'Recursos Humanos';
+    s['fechaResolucion'] = reloj.nowUtc.toIso8601String();
   }
 
   // ── Asistencias ──────────────────────────────────────────────────────────
@@ -140,21 +251,29 @@ class FakeApiBackend implements ApiTransport {
     ('Tarde', ClockTime(hour: 13, minute: 0), ClockTime(hour: 16, minute: 30)),
   ];
 
-  (DateTime, DateTime) _periodo(Map<String, String> q) {
+  (DateTime, DateTime) _periodo(
+    Map<String, String> q, {
+    bool paginada = false,
+  }) {
+    _soloCampos(q, {
+      'fechaInicio',
+      'fechaFin',
+      if (paginada) ...['page', 'limit'],
+    });
     final a = q['fechaInicio'];
     final b = q['fechaFin'];
     if (a == null || b == null) {
       throw const _MockError(400, 'fechaInicio y fechaFin son obligatorias');
     }
-    final inicio = BusinessClock.parseDate(a);
-    final fin = BusinessClock.parseDate(b);
+    final inicio = _parseFecha(a);
+    final fin = _parseFecha(b);
     if (fin.isBefore(inicio)) {
       throw const _MockError(400, 'El rango de fechas está invertido');
     }
     if (fin.difference(inicio).inDays + 1 > 62) {
       throw const _MockError(400, 'El rango no puede superar 62 días');
     }
-    if (fin.isAfter(BusinessClock.today())) {
+    if (fin.isAfter(reloj.hoy)) {
       throw const _MockError(400, 'No se pueden consultar fechas futuras');
     }
     return (inicio, fin);
@@ -169,21 +288,17 @@ class FakeApiBackend implements ApiTransport {
   }
 
   /// Instante UTC (ISO con Z) de una hora de pared de Bolivia.
-  static String _instante(DateTime dia, ClockTime t) => DateTime.utc(
-    dia.year,
-    dia.month,
-    dia.day,
-    t.hour,
-    t.minute,
-  ).subtract(BusinessClock.utcOffset).toIso8601String();
+  static String _instante(DateTime dia, ClockTime t) =>
+      FakeServerClock.instante(dia, t.hour, t.minute).toIso8601String();
 
   /// Marcas (entrada, salida) por tramo para un día laborable; `null` si
   /// aún no se registró (solo ocurre hoy).
-  List<(ClockTime?, ClockTime?)> _marcasDelDia(DateTime dia) {
+  List<(ClockTime?, ClockTime?)> _biometricas(DateTime dia) {
+    if (!dispositivoVinculado) return [for (final _ in _tramos) (null, null)];
     final semilla = dia.day + dia.month * 31;
     final atraso = semilla % 6 == 2 ? 10 + semilla % 7 : 0;
-    final esHoy = Dates.isSameDay(dia, BusinessClock.today());
-    final ahora = _min(ClockTime.fromDateTime(BusinessClock.now()));
+    final esHoy = dia == reloj.hoy;
+    final ahora = _min(ClockTime.fromDateTime(reloj.ahora));
     ClockTime? marca(ClockTime t) => (!esHoy || _min(t) <= ahora) ? t : null;
 
     return [
@@ -202,8 +317,48 @@ class FakeApiBackend implements ApiTransport {
     ];
   }
 
+  /// Marcas que ManPower computa en la jornada de [dia]: las del reloj y las
+  /// del celular `VALIDA` o `APROBADA` desde la vigencia (nunca `PENDIENTE` ni
+  /// `RECHAZADA`). Las repetidas en 15 minutos cuentan como una: la más
+  /// temprana si es entrada, la más tardía si es salida. Se ordenan por hora y
+  /// se reparten de dos en dos entre los tramos; si hay más de las que caben, solo cuentan en `cantidad`.
+  _MarcasDia _marcasDelDia(DateTime dia) {
+    final todas = <(ClockTime, String)>[];
+    for (final (ent, sal) in _biometricas(dia)) {
+      if (ent != null) todas.add((ent, 'BIOMETRICO'));
+      if (sal != null) todas.add((sal, 'BIOMETRICO'));
+    }
+    final vigencia = _vigenciaMovil();
+    if (vigencia == null || !dia.isBefore(vigencia)) {
+      for (final m in _moviles(dia, dia)) {
+        if (m['estado'] != 'VALIDA' && m['estado'] != 'APROBADA') continue;
+        final local = DateTime.parse(m['fechaMarcacion'] as String)
+            .add(const Duration(hours: -4));
+        todas.add((ClockTime(hour: local.hour, minute: local.minute), 'MOVIL'));
+      }
+    }
+    todas.sort((a, b) => _min(a.$1).compareTo(_min(b.$1)));
+    final grupos = <List<(ClockTime, String)>>[];
+    for (final m in todas) {
+      if (grupos.isNotEmpty && _min(m.$1) - _min(grupos.last.first.$1) <= 15) {
+        grupos.last.add(m);
+      } else {
+        grupos.add([m]);
+      }
+    }
+    (ClockTime?, String?) en(int i) {
+      if (i >= grupos.length) return (null, null);
+      final m = i.isEven ? grupos[i].first : grupos[i].last;
+      return (m.$1, m.$2);
+    }
+
+    return _MarcasDia([
+      for (var t = 0; t < _tramos.length; t++) (en(t * 2), en(t * 2 + 1)),
+    ], todas.length);
+  }
+
   Map<String, dynamic> _dia(DateTime dia) {
-    final fecha = BusinessClock.formatDate(dia);
+    final fecha = _fecha(dia);
     if (dia.weekday >= DateTime.saturday) {
       return {
         'fecha': fecha,
@@ -224,16 +379,15 @@ class FakeApiBackend implements ApiTransport {
       };
     }
 
-    final marcas = _marcasDelDia(dia);
-    final esHoy = Dates.isSameDay(dia, BusinessClock.today());
+    final delDia = _marcasDelDia(dia);
+    final marcas = delDia.pares;
+    final esHoy = dia == reloj.hoy;
     var trabajados = 0;
     var atrasoTotal = 0;
-    var cantidad = 0;
+    final cantidad = delDia.cantidad;
     final tramos = <Map<String, dynamic>>[];
     for (final (i, (nombre, ini, fin)) in _tramos.indexed) {
-      final (ent, sal) = marcas[i];
-      if (ent != null) cantidad++;
-      if (sal != null) cantidad++;
+      final ((ent, entFuente), (sal, salFuente)) = marcas[i];
       final atraso = ent == null ? 0 : (_min(ent) - _min(ini)).clamp(0, 999);
       final hecho = (ent != null && sal != null)
           ? (_min(sal) < _min(fin) ? _min(sal) : _min(fin)) -
@@ -248,6 +402,8 @@ class FakeApiBackend implements ApiTransport {
         'horaFinEsperada': _hhmm(fin),
         'entradaRegistrada': ent == null ? null : _hhmm(ent),
         'salidaRegistrada': sal == null ? null : _hhmm(sal),
+        'entradaFuente': entFuente,
+        'salidaFuente': salFuente,
         'minutosEsperados': _min(fin) - _min(ini),
         'minutosTrabajados': hecho,
         'minutosAtraso': atraso,
@@ -262,8 +418,8 @@ class FakeApiBackend implements ApiTransport {
       0,
       (t, e) => t + _min(e.$3) - _min(e.$2),
     );
-    final primera = marcas.first.$1;
-    final ultima = marcas.last.$2;
+    final primera = marcas.first.$1.$1;
+    final ultima = marcas.last.$2.$1;
     return {
       'fecha': fecha,
       'estado': esHoy
@@ -289,7 +445,11 @@ class FakeApiBackend implements ApiTransport {
   }
 
   Iterable<DateTime> _fechas(DateTime a, DateTime b) sync* {
-    for (var d = a; !d.isAfter(b); d = DateTime(d.year, d.month, d.day + 1)) {
+    for (
+      var d = a;
+      !d.isAfter(b);
+      d = DateTime.utc(d.year, d.month, d.day + 1)
+    ) {
       yield d;
     }
   }
@@ -311,22 +471,22 @@ class FakeApiBackend implements ApiTransport {
       (t, d) => t + (d['minutosAtraso'] as int),
     );
     final conAtraso = contar((d) => d['estado'] == 'CON_ATRASO');
-    const empleado = {
+    final empleado = {
       'id': _empleadoId,
-      'nombre': 'Mariana',
-      'apellido': 'García',
-      'ci': '1234567',
+      'nombre': _nombre,
+      'apellido': _apellido,
+      'ci': 'CI-$_empleadoId',
     };
     return {
-      'fechaInicio': BusinessClock.formatDate(inicio),
-      'fechaFin': BusinessClock.formatDate(fin),
+      'fechaInicio': _fecha(inicio),
+      'fechaFin': _fecha(fin),
       'diasPeriodo': dias.length,
       'empleado': empleado,
       'resumen': {
         'empleadoId': _empleadoId,
-        'nombre': 'Mariana',
-        'apellido': 'García',
-        'ci': '1234567',
+        'nombre': _nombre,
+        'apellido': _apellido,
+        'ci': 'CI-$_empleadoId',
         'diasExigibles': exigibles,
         'diasSinMarcacion': 0,
         'diasMarcacionIncompleta': 0,
@@ -344,50 +504,91 @@ class FakeApiBackend implements ApiTransport {
       },
       'dias': dias,
       'controlAsistencia': true,
-      'dispositivoVinculado': true,
+      'dispositivoVinculado': dispositivoVinculado,
+      'marcasPendientes': _moviles(
+        inicio,
+        fin,
+      ).where((m) => m['estado'] == 'PENDIENTE').length,
     };
   }
 
-  Map<String, dynamic> _marcaciones(Map<String, String> q) {
-    final (inicio, fin) = _periodo(q);
-    final page = int.tryParse(q['page'] ?? '1') ?? 1;
-    final limit = int.tryParse(q['limit'] ?? '30') ?? 30;
-    if (page < 1 || limit < 1 || limit > 100) {
-      throw const _MockError(400, 'page o limit inválidos');
-    }
-    final todas = <Map<String, dynamic>>[];
+  Iterable<Map<String, dynamic>> _moviles(DateTime inicio, DateTime fin) {
+    final desde = FakeServerClock.instante(inicio);
+    final hasta = FakeServerClock.instante(fin.add(const Duration(days: 1)));
+    return movil.registros.where((m) {
+      final instante = DateTime.parse(m['fechaMarcacion'] as String);
+      return !instante.isBefore(desde) && instante.isBefore(hasta);
+    });
+  }
+
+  List<Map<String, dynamic>> _historial(DateTime inicio, DateTime fin) {
+    final todas = _moviles(inicio, fin).toList();
     for (final dia in _fechas(inicio, fin)) {
       if (dia.weekday >= DateTime.saturday) continue;
-      for (final (ent, sal) in _marcasDelDia(dia)) {
+      for (final (ent, sal) in _biometricas(dia)) {
         for (final t in [ent, sal]) {
           if (t != null) {
             todas.add({
               'fechaMarcacion': _instante(dia, t),
+              'fuente': 'BIOMETRICO',
               'dispositivo': 'Recepción',
+              'sucursal': null,
+              'estado': null,
+              'motivos': <String>[],
             });
           }
         }
       }
     }
-    final desc = todas.reversed.toList();
-    final totalPages = (desc.length / limit).ceil();
+    return todas..sort(
+      (a, b) =>
+          DateTime.parse(b['fechaMarcacion'] as String)
+              .compareTo(DateTime.parse(a['fechaMarcacion'] as String)),
+    );
+  }
+
+  Map<String, dynamic>? get ultimaMarca {
+    final m = _historial(_hoy, _hoy).firstOrNull;
+    if (m == null) return null;
+    return {
+      for (final k in ['fechaMarcacion', 'fuente', 'estado']) k: m[k],
+    };
+  }
+
+  Map<String, dynamic> _marcaciones(Map<String, String> q) {
+    final (inicio, fin) = _periodo(q, paginada: true);
+    final page = int.tryParse(q['page'] ?? '1');
+    final limit = int.tryParse(q['limit'] ?? '30');
+    if (page == null || limit == null || page < 1 || limit < 1 || limit > 100) {
+      throw const _MockError(400, 'page o limit inválidos');
+    }
+    final desc = _historial(inicio, fin);
     return {
       'data': desc.skip((page - 1) * limit).take(limit).toList(),
       'total': desc.length,
       'page': page,
       'limit': limit,
-      'totalPages': totalPages,
+      'totalPages': (desc.length / limit).ceil(),
     };
   }
 
   // ── Vacaciones ───────────────────────────────────────────────────────────
 
-  DateTime get _hoy => BusinessClock.today();
-  String _fecha(DateTime d) => BusinessClock.formatDate(d);
-  DateTime _dias(int n) => DateTime(_hoy.year, _hoy.month, _hoy.day + n);
+  DateTime get _hoy => reloj.hoy;
+  String _fecha(DateTime d) => d.toIso8601String().substring(0, 10);
+
+  DateTime _parseFecha(String texto) {
+    final fecha = DateTime.tryParse('${texto}T00:00:00Z');
+    if (fecha == null || _fecha(fecha) != texto) {
+      throw const _MockError(400, 'Fecha inválida');
+    }
+    return fecha;
+  }
+
+  DateTime _dias(int n) => DateTime.utc(_hoy.year, _hoy.month, _hoy.day + n);
 
   void _sembrarVacaciones() {
-    final adquisicion = DateTime(_hoy.year, 1, 1);
+    final adquisicion = DateTime.utc(_hoy.year, 1, 1);
     final gozada = _dias(-52);
     _movimientos.addAll([
       {
@@ -428,7 +629,7 @@ class FakeApiBackend implements ApiTransport {
         dias: [
           _detalle(anulada, 'COMPLETA'),
           _detalle(
-            DateTime(anulada.year, anulada.month, anulada.day + 1),
+            DateTime.utc(anulada.year, anulada.month, anulada.day + 1),
             'COMPLETA',
           ),
         ],
@@ -436,7 +637,7 @@ class FakeApiBackend implements ApiTransport {
         creacion: _dias(-160),
       )..addAll({
         'motivoResolucion': 'Cambio de planes',
-        'resueltoPor': 'Mariana García',
+        'resueltoPor': _nombreCompleto,
         'fechaResolucion': '${_fecha(_dias(-150))}T13:30:00.000Z',
       }),
       _nuevaSolicitud(
@@ -472,14 +673,14 @@ class FakeApiBackend implements ApiTransport {
     required String estado,
     required List<Map<String, dynamic>> dias,
     required String? motivo,
-    required DateTime creacion,
+    DateTime? creacion,
   }) {
     dias.sort((a, b) => (a['fecha'] as String).compareTo(b['fecha'] as String));
     return {
       'id': id,
-      'cuentaId': 3,
+      'cuentaId': _cuentaId,
       'empleadoId': _empleadoId,
-      'empleadoNombre': 'Mariana García',
+      'empleadoNombre': _nombreCompleto,
       'departamentoId': 4,
       'departamento': 'Contabilidad',
       'tipoVacacionId': 1,
@@ -498,7 +699,9 @@ class FakeApiBackend implements ApiTransport {
       'movimientoId': null,
       'reprogramadaDesdeId': null,
       'reprogramadaAId': null,
-      'fechaCreacion': '${_fecha(creacion)}T15:00:00.000Z',
+      'fechaCreacion': creacion == null
+          ? reloj.nowUtc.toIso8601String()
+          : '${_fecha(creacion)}T15:00:00.000Z',
       'dias': dias,
     };
   }
@@ -511,9 +714,9 @@ class FakeApiBackend implements ApiTransport {
     final consumido = adquirido - saldo;
     return {
       'saldo': {
-        'cuentaId': 3,
+        'cuentaId': _cuentaId,
         'empleadoId': _empleadoId,
-        'empleadoNombre': 'Mariana García',
+        'empleadoNombre': _nombreCompleto,
         'saldo': saldo,
         'saldoNegativo': saldo < 0,
         'deudaAnticipada': saldo < 0 ? -saldo : 0,
@@ -523,7 +726,7 @@ class FakeApiBackend implements ApiTransport {
           {
             'periodoId': 80,
             'aniversario': 1,
-            'fechaAdquisicion': _fecha(DateTime(_hoy.year, 1, 1)),
+            'fechaAdquisicion': _fecha(DateTime.utc(_hoy.year, 1, 1)),
             'diasOtorgados': adquirido,
             'diasConsumidos': consumido,
             'diasDisponibles': saldo,
@@ -540,10 +743,24 @@ class FakeApiBackend implements ApiTransport {
     int? ignorarId,
     bool motivoObligatorio = false,
   }) {
-    final dias = (body['dias'] as List<dynamic>? ?? const [])
-        .cast<Map<String, dynamic>>();
-    if (dias.isEmpty) {
-      throw const _MockError(400, 'Debes seleccionar al menos un día');
+    _soloCampos(body, {'dias', 'motivo'});
+    final lista = body['dias'];
+    if (lista is! List || lista.isEmpty || lista.length > 366) {
+      throw const _MockError(400, 'Selecciona entre 1 y 366 días');
+    }
+    final dias = <Map<String, dynamic>>[];
+    for (final (i, dia) in lista.indexed) {
+      if (dia is! Map<String, dynamic> ||
+          dia['fecha'] is! String ||
+          dia['cantidad'] is! num) {
+        throw const _MockError(400, 'Detalle de solicitud inválido');
+      }
+      _soloCampos(dia, {'fecha', 'cantidad', 'jornada'}, prefijo: 'dias.$i.');
+      _parseFecha(dia['fecha'] as String);
+      dias.add(dia);
+    }
+    if (body.containsKey('motivo') && body['motivo'] is! String) {
+      throw const _MockError(400, 'Motivo inválido');
     }
     final motivo = body['motivo'] as String?;
     if ((motivoObligatorio && motivo == null) ||
@@ -585,10 +802,7 @@ class FakeApiBackend implements ApiTransport {
     }
     return [
       for (final d in dias)
-        _detalle(
-          BusinessClock.parseDate(d['fecha'] as String),
-          d['jornada'] as String,
-        ),
+        _detalle(_parseFecha(d['fecha'] as String), d['jornada'] as String),
     ];
   }
 
@@ -600,7 +814,7 @@ class FakeApiBackend implements ApiTransport {
   }
 
   void _verificarNoIniciada(Map<String, dynamic> s) {
-    if (!_hoy.isBefore(BusinessClock.parseDate(s['fechaDesde'] as String))) {
+    if (!_hoy.isBefore(_parseFecha(s['fechaDesde'] as String))) {
       throw const _MockError(403, 'La vacación ya inició');
     }
   }
@@ -612,7 +826,6 @@ class FakeApiBackend implements ApiTransport {
       estado: 'PENDIENTE',
       dias: dias,
       motivo: body['motivo'] as String?,
-      creacion: _hoy,
     );
     _solicitudes.add(s);
     return s;
@@ -625,13 +838,15 @@ class FakeApiBackend implements ApiTransport {
     }
     _verificarNoIniciada(s);
     final dias = _validarDias(body, ignorarId: id);
-    final nueva = _nuevaSolicitud(
-      id: id,
-      estado: 'PENDIENTE',
-      dias: dias,
-      motivo: body['motivo'] as String?,
-      creacion: _hoy,
-    )..['fechaCreacion'] = s['fechaCreacion'];
+    final nueva =
+        _nuevaSolicitud(
+            id: id,
+            estado: 'PENDIENTE',
+            dias: dias,
+            motivo: body['motivo'] as String?,
+          )
+          ..['fechaCreacion'] = s['fechaCreacion']
+          ..['reprogramadaDesdeId'] = s['reprogramadaDesdeId'];
     s
       ..clear()
       ..addAll(nueva);
@@ -640,7 +855,10 @@ class FakeApiBackend implements ApiTransport {
 
   Map<String, dynamic> _anular(int id, Map<String, dynamic> body) {
     final s = _propia(id);
-    final motivo = '${body['motivo'] ?? ''}'.trim();
+    _soloCampos(body, {'motivo'});
+    final motivo = body['motivo'] is String
+        ? (body['motivo'] as String).trim()
+        : '';
     if (motivo.length < 3 || motivo.length > 500) {
       throw const _MockError(
         400,
@@ -654,8 +872,8 @@ class FakeApiBackend implements ApiTransport {
     s.addAll({
       'estado': 'ANULADA',
       'motivoResolucion': motivo,
-      'resueltoPor': 'Mariana García',
-      'fechaResolucion': DateTime.now().toUtc().toIso8601String(),
+      'resueltoPor': _nombreCompleto,
+      'fechaResolucion': reloj.nowUtc.toIso8601String(),
     });
     return s;
   }
@@ -672,44 +890,102 @@ class FakeApiBackend implements ApiTransport {
       estado: 'PENDIENTE',
       dias: dias,
       motivo: body['motivo'] as String?,
-      creacion: _hoy,
     )..['reprogramadaDesdeId'] = id;
     s.addAll({
       'estado': 'REPROGRAMADA',
       'reprogramadaAId': nueva['id'],
       'motivoResolucion': body['motivo'],
-      'resueltoPor': 'Mariana García',
-      'fechaResolucion': DateTime.now().toUtc().toIso8601String(),
+      'resueltoPor': _nombreCompleto,
+      'fechaResolucion': reloj.nowUtc.toIso8601String(),
     });
     _solicitudes.add(nueva);
     return nueva;
   }
-
-  // ── Utilidades ───────────────────────────────────────────────────────────
-
-  static ApiResponse _json(Object body, [int status = 200]) =>
-      ApiResponse(status, jsonEncode(body));
-
-  static ApiResponse _error(int status, String message) => ApiResponse(
-    status,
-    jsonEncode({
-      'message': message,
-      'error': switch (status) {
-        400 => 'Bad Request',
-        401 => 'Unauthorized',
-        403 => 'Forbidden',
-        404 => 'Not Found',
-        409 => 'Conflict',
-        _ => 'Error',
-      },
-      'statusCode': status,
-    }),
-  );
 }
 
+bool _uuidV4(Object? value) =>
+    value is String &&
+    RegExp(
+      r'^[\da-f]{8}-[\da-f]{4}-4[\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}$',
+      caseSensitive: false,
+    ).hasMatch(value);
+
+bool _base64(String valor) {
+  try {
+    return base64Decode(valor).isNotEmpty;
+  } on FormatException {
+    return false;
+  }
+}
+
+const _equipoRequerido = _MockError(
+  403,
+  'Esta acción solo está disponible desde la app móvil con un celular aprobado.',
+  code: 'EQUIPO_REQUERIDO',
+);
+
+/// 400 con `fieldErrors` si algún campo no es válido.
+void _exigirCampos(Map<String, bool> validos) {
+  final errores = {
+    for (final MapEntry(:key, :value) in validos.entries)
+      if (!value) key: 'El campo $key no es válido',
+  };
+  if (errores.isNotEmpty) {
+    throw _MockError(
+      400,
+      'Revisa los campos marcados del formulario',
+      fieldErrors: errores,
+    );
+  }
+}
+
+void _soloCampos(
+  Map<String, dynamic> datos,
+  Set<String> permitidos, {
+  String prefijo = '',
+}) {
+  final errores = {
+    for (final clave in datos.keys)
+      if (!permitidos.contains(clave))
+        '$prefijo$clave': 'property $clave should not exist',
+  };
+  if (errores.isNotEmpty) {
+    throw _MockError(
+      400,
+      'Revisa los campos marcados del formulario',
+      fieldErrors: errores,
+    );
+  }
+}
+
+ApiResponse _json(Object body, [int status = 200]) =>
+    ApiResponse(status, jsonEncode(body));
+
 class _MockError implements Exception {
-  const _MockError(this.status, this.message);
+  const _MockError(this.status, this.message, {this.code, this.fieldErrors});
 
   final int status;
   final String message;
+  final String? code;
+  final Map<String, String>? fieldErrors;
+
+  ApiResponse respuesta() => _json({
+    'message': message,
+    if (fieldErrors != null)
+      'fieldErrors': fieldErrors
+    else ...{
+      'statusCode': status,
+      if (code != null)
+        'code': code
+      else
+        'error': switch (status) {
+          400 => 'Bad Request',
+          401 => 'Unauthorized',
+          403 => 'Forbidden',
+          404 => 'Not Found',
+          409 => 'Conflict',
+          _ => 'Error',
+        },
+    },
+  }, status);
 }

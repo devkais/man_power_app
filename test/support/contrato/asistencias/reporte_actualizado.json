@@ -1,0 +1,63 @@
+{
+  "fechaInicio": "2026-12-11",
+  "fechaFin": "2026-12-11",
+  "diasPeriodo": 1,
+  "empleado": {
+    "id": 118,
+    "nombre": "Luz",
+    "apellido": "Ejemplo",
+    "ci": "0000118"
+  },
+  "controlAsistencia": true,
+  "dispositivoVinculado": true,
+  "marcasPendientes": 0,
+  "resumen": {
+    "diasExigibles": 1,
+    "diasSinMarcacion": 0,
+    "diasMarcacionIncompleta": 0,
+    "diasConAtraso": 0,
+    "cantidadAtrasos": 0,
+    "minutosAtraso": 0,
+    "minutosTrabajados": 240,
+    "promedioMinutosDiarios": 240,
+    "diasSinCalcular": 0,
+    "diasSinHorario": 0,
+    "diasEnCurso": 0,
+    "diasNoLaborables": 0
+  },
+  "dias": [
+    {
+      "fecha": "2026-12-11",
+      "estado": "COMPLETA",
+      "horarioNombre": "Mañana",
+      "entradaEsperada": "08:00:00",
+      "salidaEsperada": "12:00:00",
+      "entradaRegistrada": "2026-12-11T12:00:00.000Z",
+      "salidaRegistrada": "2026-12-11T16:00:00.000Z",
+      "minutosExigibles": 240,
+      "minutosTrabajados": 240,
+      "minutosAtraso": 0,
+      "minutosSalidaAnticipada": 0,
+      "minutosJustificados": 0,
+      "cantidadMarcaciones": 2,
+      "detalleTramos": [
+        {
+          "numeroTramo": 1,
+          "nombreTramo": "Mañana",
+          "horaInicioEsperada": "08:00:00",
+          "horaFinEsperada": "12:00:00",
+          "entradaRegistrada": "2026-12-11T12:00:00.000Z",
+          "salidaRegistrada": "2026-12-11T16:00:00.000Z",
+          "minutosEsperados": 240,
+          "minutosTrabajados": 240,
+          "minutosAtraso": 0,
+          "minutosSalidaAnticipada": 0,
+          "entradaFuente": "MANUAL",
+          "salidaFuente": "BIOMETRICO",
+          "estado": "COMPLETO"
+        }
+      ],
+      "observaciones": []
+    }
+  ]
+}

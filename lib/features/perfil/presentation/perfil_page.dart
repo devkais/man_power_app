@@ -15,8 +15,8 @@ import '../../actualizacion/presentation/actualizacion_view_model.dart';
 import '../../actualizacion/presentation/actualizar_sheet.dart';
 import '../../asistencias/public/domain.dart';
 import '../../asistencias/public/providers.dart';
-import '../../auth/domain/usuario.dart';
-import '../../auth/presentation/auth_view_model.dart';
+import '../../auth/public/domain.dart';
+import '../../auth/public/providers.dart';
 import '../../avisos/presentation/avisos_providers.dart';
 import '../../avisos/presentation/bandeja_sheet.dart';
 import '../../vacaciones/public/providers.dart';
@@ -66,7 +66,14 @@ class _Encabezado extends ConsumerWidget {
     final disponibles = ref.watch(
       vacacionesViewModelProvider.select((v) => v.value?.saldo?.saldo),
     );
-    final marcas = ref.watch(marcacionesHoyProvider).value?.total;
+    // Las marcas de hoy según la misma interpretación que Inicio: no se
+    // cuentan las que esperan revisión ni las rechazadas.
+    final vivo = ref.watch(jornadaEnVivoProvider);
+    // Sin información suficiente no se afirma que haya cero marcas.
+    final marcas = vivo?.origen == OrigenJornada.insuficiente
+        ? null
+        : vivo?.marcasRegistradas;
+    final enRevision = vivo?.marcasEnRevision ?? 0;
     final subtitulo = ref.watch(datosEmpleadoProvider).subtitulo;
     final entrada = hoy?.entradaEsperada;
     final salida = hoy?.salidaEsperada;
@@ -139,7 +146,7 @@ class _Encabezado extends ConsumerWidget {
                 marcas == null
                     ? '—'
                     : '$marcas ${marcas == 1 ? 'marca' : 'marcas'}',
-                'Hoy',
+                enRevision > 0 ? 'Hoy · $enRevision en revisión' : 'Hoy',
                 colors.onSurface,
               ),
             ],

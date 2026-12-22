@@ -11,7 +11,9 @@ import '../../../../core/widgets/widgets.dart';
 import '../../../../shared/presentation/tono_estado_style.dart';
 import '../../domain/asistencia.dart';
 import '../asistencias_providers.dart';
+import '../../domain/jornada_en_vivo.dart';
 import 'estado_asistencia_label.dart';
+import 'marca_fila.dart';
 import 'trabajado_en_vivo.dart';
 import 'tramos_del_dia.dart';
 
@@ -36,8 +38,11 @@ class DetalleJornadaSheet extends ConsumerWidget {
     // Hoy la API puede no haber calculado aún la jornada: el tiempo
     // trabajado se calcula en vivo con las marcas, igual que en Inicio.
     final esHoy = Dates.isSameDay(dia.fecha, ref.watch(businessDayProvider));
-    final enVivo = esHoy ? ref.watch(marcasHoyProvider) : null;
-    final marcadasHoy = enVivo?.where((m) => m != null).length ?? 0;
+    final enVivo = esHoy ? ref.watch(jornadaEnVivoProvider) : null;
+    final marcadasHoy = enVivo?.marcasRegistradas ?? 0;
+    final calculoEnVivo =
+        enVivo != null &&
+        (marcadasHoy > 0 || enVivo.origen == OrigenJornada.insuficiente);
     final cantidad = (dia.cantidadMarcaciones ?? 0) > 0 || marcadasHoy == 0
         ? dia.cantidadMarcaciones
         : marcadasHoy;
@@ -80,7 +85,7 @@ class DetalleJornadaSheet extends ConsumerWidget {
         mono: true,
       ),
       InfoChip(
-        icon: Icons.fingerprint_rounded,
+        icon: Icons.touch_app_outlined,
         label: 'Marcaciones',
         value: cantidad == null ? '—' : '$cantidad · BO',
         mono: true,
@@ -106,9 +111,9 @@ class DetalleJornadaSheet extends ConsumerWidget {
         Row(
           children: [
             Expanded(
-              child: marcadasHoy > 0
+              child: calculoEnVivo
                   ? TrabajadoEnVivo(
-                      marcas: enVivo!,
+                      jornada: enVivo,
                       color: colors.primary,
                       sufijo: null,
                     )
@@ -127,6 +132,7 @@ class DetalleJornadaSheet extends ConsumerWidget {
           'Tiempo trabajado',
           style: context.text.bodyMedium?.copyWith(color: variant),
         ),
+        if (enVivo != null) NotaOrigenJornada(jornada: enVivo),
         const SizedBox(height: AppSpacing.lg),
         InfoChipGrid(chips: datos),
         if (dia.tramos.isNotEmpty) ...[
@@ -206,23 +212,24 @@ class _TramoFila extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Row(
-                  children: [
-                    Flexible(
-                      child: Text(
-                        nombre[0].toUpperCase() + nombre.substring(1),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: context.text.titleMedium,
-                      ),
-                    ),
-                    const SizedBox(width: AppSpacing.sm),
-                    Text(
-                      '${Fmt.time(t.entradaRegistrada)} → '
-                      '${Fmt.time(t.salidaRegistrada)}',
-                      style: context.mono(colors.onSurface),
-                    ),
-                  ],
+                // Las horas van siempre debajo: con el ícono de la fuente, unos
+                // nombres dejaban sitio al lado y otros no.
+                Text(
+                  nombre[0].toUpperCase() + nombre.substring(1),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: context.text.titleMedium,
+                ),
+                FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      _MarcaDeTramo(t.entradaFuente, t.entradaRegistrada),
+                      Text(' → ', style: context.mono(colors.onSurface)),
+                      _MarcaDeTramo(t.salidaFuente, t.salidaRegistrada),
+                    ],
+                  ),
                 ),
                 const SizedBox(height: 2),
                 Text(
@@ -239,4 +246,25 @@ class _TramoFila extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Hora de una marca del tramo precedida del ícono de su fuente (reloj,
+/// celular o RRHH); sin marca, solo `--:--`.
+class _MarcaDeTramo extends StatelessWidget {
+  const _MarcaDeTramo(this.fuente, this.hora);
+
+  final FuenteMarca? fuente;
+  final ClockTime? hora;
+
+  @override
+  Widget build(BuildContext context) => Row(
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      if (fuente != null && hora != null) ...[
+        FuenteMarcaIcon(fuente: fuente!, size: 14),
+        const SizedBox(width: 2),
+      ],
+      Text(Fmt.time(hora), style: context.mono(context.colors.onSurface)),
+    ],
+  );
 }

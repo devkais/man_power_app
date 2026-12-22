@@ -57,14 +57,26 @@ funcionalidades. Léelo antes de implementar algo nuevo.
 - La View nunca importa `data/` ni usa servicios de infraestructura.
 - El ViewModel no conoce widgets, `BuildContext`, `WidgetRef` ni `Navigator`.
 - `domain/` no depende de Flutter UI ni de Riverpod.
-- Un módulo nunca importa el `data/` ni las páginas de otro módulo.
-- Fechas de negocio con `BusinessClock`; peticiones con `ApiClient`; datos
-  privados atados a `sesionIdProvider`.
+- Un módulo nunca importa el `data/` ni las páginas de otro módulo. Auth se
+  consume **solo** desde `features/auth/public/` (también desde el router);
+  el token, la contraseña y el repositorio concreto son privados.
+- La contraseña vive solo en el campo de texto del login: nunca en el estado
+  de Riverpod, en disco ni en registros.
+- Solo `renovacionSesionSyncProvider` renueva la sesión; no agregues otro
+  `onResume` que refresque datos.
+- Fechas de negocio con `BusinessClock` (hora oficial del servidor; nunca
+  `DateTime.now()`); peticiones con `ApiClient`; datos privados atados a
+  `sesionIdProvider`.
+- El celular (`installationId`), la sesión (`sesionId`) y el `accessToken` son
+  identidades distintas: renovar el token conserva la sesión y cerrarla
+  conserva la identidad del celular.
 - Colores, tipografía, espaciados y componentes salen del sistema de diseño.
+- Las [reglas permanentes](#54-reglas-permanentes) de sesión, hora, marcación
+  y privacidad valen para todo cambio.
 
-**Las excepciones históricas no son precedente.** Hay código anterior que
-todavía no cumple estas reglas (ver [Deuda conocida](#53-deuda-conocida)) y se
-migrará poco a poco. Toda funcionalidad nueva cumple las reglas.
+**Las excepciones no son precedente.** Si algún código no cumple estas reglas,
+figura en [Deuda conocida](#53-deuda-conocida) y se corrige al trabajar en esa
+parte. Toda funcionalidad nueva cumple las reglas.
 
 **Antes de terminar**
 
@@ -82,9 +94,10 @@ e informa qué cambiaste, qué comprobaste y qué quedó sin comprobar.
 
 | Módulo | Qué hace |
 |---|---|
-| `auth` | Login, restaurar la sesión (`/auth/me`) y salir |
+| `auth` | Login con el celular registrado (pendiente, bloqueado, intentos), restaurar (`/auth/me`) y renovar la sesión, y salir |
 | `inicio` | Resumen: jornada de hoy, vacaciones y asistencias recientes |
-| `asistencias` | Resumen del mes, jornadas por tramos y marcaciones |
+| `asistencias` | Resumen del mes, jornadas por tramos y marcaciones del reloj y del celular, con su estado y la jornada de hoy en vivo |
+| `marcacion_movil` | Marcar la asistencia desde el celular: ubicación y sucursal más cercana, huella o rostro y resultado ([6.8](#68-marcación-móvil-reglas-del-dominio)). Se abre desde Inicio, Asistencias y los recordatorios de jornada |
 | `vacaciones` | Saldo, solicitudes, detalle, solicitar, editar, reprogramar y anular |
 | `perfil` | Datos del empleado, apariencia, recordatorios, mascota y cuenta |
 | `avisos` | Bandeja de avisos y mascota flotante |
@@ -109,7 +122,8 @@ flutter run --dart-define-from-file=.env
 ```
 
 Sin `--dart-define-from-file` la app no conoce la URL de la API y falla al
-iniciar sesión.
+iniciar sesión. Una compilación `release` con una URL `http` no se abre
+(`AppConfig.exigirCifrado`): solo se admite en depuración.
 
 **Avisos simulados** (solo para prototipar la mascota y la bandeja):
 
@@ -118,6 +132,28 @@ flutter run --dart-define-from-file=.env --dart-define=AVISOS_DEMO=true
 ```
 
 Sin esa bandera no se muestra ningún aviso simulado.
+
+**Marcar desde el celular** necesita un teléfono real: ubicación precisa
+concedida «mientras se usa la app», GPS encendido y, si el contexto pide
+biometría, huella o rostro registrados. La app no pide ubicación en segundo
+plano (ver [8.3](#83-integraciones-nativas)).
+
+**Integridad del equipo.** Por defecto la app usa la integración real (Play
+Integrity en Android, App Attest en iOS). Opciones de compilación
+(`--dart-define`, también válidas dentro del `.env`):
+
+| Variable | Uso |
+|---|---|
+| `GOOGLE_CLOUD_PROJECT_NUMBER` | Android: número del proyecto de Google Cloud vinculado en Play Console. Gradle lo copia al manifiesto (`app/build.gradle.kts`). Sin él, la integridad queda *no disponible* y la marca va sin token (el servidor la deja `PENDIENTE`). |
+| `INTEGRITY_SIMULATED=true` | Envía `simulado-ok` en lugar del token real. Solo contra un servidor de pruebas con `INTEGRIDAD_MODO=simulado`. |
+| `APP_ENVIRONMENT=pruebas` | Entorno autorizado. La simulación exige exactamente este valor. |
+| `INTEGRITY_SIMULATED_HOST` | Host del servidor de pruebas. Debe ser igual al host de `API_BASE_URL`. |
+
+La simulación solo existe en compilaciones de depuración (ni `release` ni
+`profile`). Una combinación incompatible lanza `IntegrityConfigException` al
+abrir la app. Nombrar el host evita simular por accidente con
+el `.env` del servidor operativo; la app no puede saber por sí misma qué
+servidor es de producción (ManPower ignora ahí el modo simulado).
 
 ---
 
@@ -171,8 +207,8 @@ allí y aquí también: cada módulo tiene la que necesita.
 
 ```text
 man_power_app/
-├── android/                 Proyecto nativo Android (MainActivity: canal del actualizador y márgenes de las barras)
-├── ios/                     Proyecto nativo iOS (AppDelegate: canal de apariencia)
+├── android/                 Proyecto nativo Android (canales del actualizador, del equipo y de ubicación; márgenes de las barras)
+├── ios/                     Proyecto nativo iOS (canales de apariencia, del equipo y de ubicación)
 ├── assets/images/           Logos de KAIS (claro y oscuro)
 ├── lib/
 │   ├── main.dart            Arranque: preferencias, AppInfo y ProviderScope
@@ -181,6 +217,8 @@ man_power_app/
 │   │   ├── bootstrap.dart   Overrides de arranque (preferencias, .env, avisos)
 │   │   ├── avisos/          Registro de fuentes de avisos y sus acciones
 │   │   ├── router/          Rutas, pestañas (app_destinations) y guardas de sesión
+│   │   ├── notifications/   Qué se abre al pulsar una notificación
+│   │   ├── sesion/          Conecta la política de errores de sesión de Auth con `core/network`
 │   │   └── shell/           Barra inferior (Flutter o Liquid Glass), "Solicitar" y mascota
 │   ├── core/                Infraestructura genérica (inglés)
 │   │   ├── config/          AppConfig (.env) y AppInfo (versión y publicador)
@@ -188,12 +226,12 @@ man_power_app/
 │   │   ├── extensions/      context.colors, context.text, context.kais…
 │   │   ├── network/         ApiClient, transporte HTTP, errores y reintentos, sesión
 │   │   ├── notifications/   Notificaciones locales e ids reservados
-│   │   ├── platform/        Integraciones nativas (apariencia en iOS)
+│   │   ├── platform/        Canales nativos (apariencia en iOS, identidad e integridad)
 │   │   ├── storage/         Preferencias y token (almacenamiento seguro)
 │   │   ├── theme/           Tema, tipografía, colores KAIS
 │   │   │   ├── tokens/      Paleta, espaciado, radios y animación
 │   │   │   └── transition/  Transición líquida de tema
-│   │   ├── utils/           BusinessClock, días hábiles, formatos, JSON
+│   │   ├── utils/           BusinessClock y ServerClock, días hábiles, formatos, JSON
 │   │   └── widgets/         Componentes del sistema de diseño
 │   ├── shared/              Compartido entre módulos
 │   │   ├── domain/          Contrato de avisos y tonos de estado
@@ -204,11 +242,12 @@ man_power_app/
 │       ├── auth/
 │       ├── avisos/
 │       ├── inicio/
+│       ├── marcacion_movil/
 │       ├── perfil/
 │       └── vacaciones/
 ├── packages/
 │   └── native_glass_navbar/ Copia local modificada de la barra nativa de iOS
-├── test/                    Pruebas (app/, core/, features/, support/ con el backend falso)
+├── test/                    Pruebas (app/, core/, features/, support/ con el backend falso y los ejemplos del contrato)
 ├── integration_test/        Prueba de rendimiento en dispositivo
 ├── test_driver/             Driver de la prueba de rendimiento
 ├── tool/                    preparar_release.ps1
@@ -226,7 +265,8 @@ obligación.
 | Módulo | `domain/` | `data/` | `presentation/` | Nota |
 |---|:---:|:---:|:---:|---|
 | `auth` | ✅ | ✅ | ✅ | |
-| `asistencias` | ✅ | ✅ | ✅ | API pública en [`public/`](lib/features/asistencias/public/) |
+| `asistencias` | ✅ | ✅ | ✅ | API pública en [`public/`](lib/features/asistencias/public/): modelos de jornada y marcas, `FuenteMarca`/`EstadoMarca`, `JornadaEnVivo`, `RegistrosPeriodo` y los providers de consulta (ver [6.7](#67-asistencias-marcas-mixtas-y-jornada-en-vivo)) |
+| `marcacion_movil` | ✅ | ✅ | ✅ | Usa las API públicas de `asistencias` y `auth`. Nadie depende de él: Inicio y Asistencias abren «Marcar» con una acción que les inyecta el router |
 | `vacaciones` | ✅ | ✅ | ✅ | API pública en [`public/`](lib/features/vacaciones/public/) |
 | `perfil` | ✅ | ✅ | ✅ | Preferencias locales |
 | `actualizacion` | ✅ | ✅ | ✅ | Contratos `PlataformaActualizacion` y `ReleasesRepository` en `domain/`; implementaciones `CanalActualizacion` y `GithubReleasesRepository` en `data/` |
@@ -239,20 +279,30 @@ obligación.
 main.dart ──► SharedPreferences + AppInfo ──► ProviderScope(overrides, retry)
     │
     ▼
-SplashPage (restaura la sesión con /auth/me)
+SplashPage (restaura el token guardado y lo valida con /auth/me;
+            MainShell lo renueva con /auth/refresh)
     │
     ├── sin sesión ──► LoginPage
+    ├── sin red / 5xx ──► Splash con «Reintentar» (el token se conserva)
     └── con sesión ──► MainShell (pestañas) ──► Inicio
 ```
 
 - [`main.dart`](lib/main.dart) crea el `ProviderScope` raíz con
   `appOverrides(...)` ([`bootstrap.dart`](lib/app/bootstrap.dart)) y la
   política de reintentos `reintentoLectura`.
+- `appOverrides` también conecta la política de sesión
+  ([`politica_de_sesion.dart`](lib/app/sesion/politica_de_sesion.dart)):
+  sustituye `authErrorHandlerProvider` por el manejador de Auth, así `core/`
+  no conoce sus reglas. También resuelve ahí `IntegrityConfig`: una
+  simulación de integridad incompatible falla al abrir la app, no al marcar.
 - [`app_router.dart`](lib/app/router/app_router.dart) redirige según la
-  sesión: mientras se restaura se queda en el splash; sin sesión, al login.
+  sesión: mientras se restaura, o si no se pudo comprobar (sin red, 5xx), se
+  queda en el splash; sin sesión, al login.
 - [`MainShell`](lib/app/shell/main_shell.dart) activa los coordinadores de
-  la sesión (recordatorios, avisos de vacaciones y de actualización), busca
-  una versión nueva y recarga los datos al volver del segundo plano.
+  la sesión (renovación, recordatorios, avisos de vacaciones y de
+  actualización), busca una versión nueva y entrega al coordinador de
+  renovación cada cambio del ciclo de vida. A una cuenta sin empleado
+  vinculado le muestra un aviso fijo.
 
 ---
 
@@ -367,7 +417,8 @@ Entidades, objetos de valor, `enum`, reglas de negocio y contratos
   `package:flutter/foundation.dart` (por ejemplo, `@immutable`).
 - Las reglas se prueban con pruebas unitarias.
 - No hay casos de uso obligatorios: se crean solo cuando una operación combina
-  varias reglas o repositorios.
+  varias reglas o repositorios (hoy `RegistrarMarcacion` y
+  `ComprobarMarcacion`).
 
 ### 4.4. Model: datos
 
@@ -403,7 +454,9 @@ Comportamientos que no son una pantalla: programar recordatorios, detectar
 cambios en las solicitudes, anunciar una versión nueva, registrar fuentes de
 avisos. Viven en `*_sync.dart` o en `app/` y se activan desde el shell.
 
-Ejemplos: [`recordatorios_sync.dart`](lib/features/perfil/presentation/recordatorios_sync.dart),
+Ejemplos: [`renovacion_sesion_sync.dart`](lib/features/auth/presentation/renovacion_sesion_sync.dart)
+(recibe el ciclo de vida desde el shell; la lógica no importa widgets),
+[`recordatorios_sync.dart`](lib/features/perfil/presentation/recordatorios_sync.dart),
 [`anunciar_vacaciones.dart`](lib/app/avisos/anunciar_vacaciones.dart),
 [`anunciar_actualizacion.dart`](lib/app/avisos/anunciar_actualizacion.dart),
 [`fuentes_de_avisos.dart`](lib/app/avisos/fuentes_de_avisos.dart).
@@ -453,13 +506,23 @@ que otros pueden usar en `features/<x>/public/`, con `export … show …`:
 | `providers.dart` | Providers y ViewModels para leer o refrescar | ViewModels y Views de otro módulo |
 | `ui.dart` | Widgets y hojas reutilizables | Solo Views |
 
-Hoy lo tienen [`asistencias`](lib/features/asistencias/public/) y
+Hoy lo tienen [`asistencias`](lib/features/asistencias/public/),
+[`auth`](lib/features/auth/public/) y
 [`vacaciones`](lib/features/vacaciones/public/). Cuando un módulo tiene
 `public/`, los demás módulos y `app/` lo usan **solo desde ahí**; la
-excepción es `app/router/`, que arma las páginas. Para usar algo que no está
-expuesto, se agrega a su `show`: así queda a la vista qué depende de qué.
-Los demás módulos (`auth`, `perfil`, `actualizacion`…) se importan
-directamente hasta que necesiten su propio `public/`.
+excepción es `app/router/`, que arma las páginas de los módulos que aún no
+exponen `ui.dart` (**no** aplica a Auth: su router usa `auth/public/ui.dart`).
+Para usar algo que no está expuesto, se agrega a su `show`: así queda a la
+vista qué depende de qué. Los demás módulos (`perfil`, `actualizacion`…) se
+importan directamente hasta que necesiten su propio `public/`.
+
+`auth/public/` expone `Usuario`, `RolUsuario`, `PermisoVacaciones` y
+`MotivoCierreSesion` (`domain.dart`); `authViewModelProvider`,
+`usuarioActualProvider`, `motivoCierreSesionProvider`,
+`manejadorErroresSesionProvider` y `renovacionSesionSyncProvider`
+(`providers.dart`); y `LoginPage`, `SplashPage` y `AvisoSinEmpleado`
+(`ui.dart`). El token almacenado, la contraseña, el repositorio
+concreto y el estado del formulario no se exponen.
 
 ### 5.2. Niveles de las reglas
 
@@ -490,6 +553,17 @@ regla de nombres. En la lógica, además, se buscan los símbolos
 | `core/` no importa capas superiores; `shared/` no importa `features/` ni `app/`; `features/` no importa `app/` | 🧪 |
 | Un módulo no importa el `data/` ni las páginas de otro | 🧪 |
 | Si un módulo tiene `public/`, los demás módulos y `app/` (salvo el router) lo usan solo desde ahí | 🧪 |
+| Auth se consume solo desde `auth/public/`, también desde el router | 🧪 |
+| `public/` solo tiene `domain.dart`, `providers.dart` y `ui.dart`; no expone `data/` y sus `export` delimitan símbolos con `show` | 🧪 |
+| `public/domain.dart` solo expone `domain/`; `public/providers.dart` no expone Views | 🧪 |
+| `domain/` no importa `public/providers.dart` ni `public/ui.dart` | 🧪 |
+| Un ViewModel o provider no importa `public/ui.dart` | 🧪 |
+| `domain/` no importa `core/platform`, `core/network`, `core/storage` ni plugins de ubicación, biometría o almacenamiento | 🧪 |
+| Una View no importa `core/platform` ni plugins de ubicación o biometría | 🧪 |
+| `domain/` no usa canales nativos (`package:flutter/services.dart`) | 🧪 |
+| `lib/` no importa código de pruebas: las simulaciones viven en `test/` | 🧪 |
+| Las reglas anteriores detectan una infracción (casos negativos con código de ejemplo en memoria) | 🧪 |
+| Una operación de una cuenta nunca se ejecuta con las credenciales de otra | 🧪 (pruebas funcionales de sesión) |
 | Sin ciclos entre módulos y carpetas | 🧪 |
 | Los archivos de `presentation/` siguen la [convención de nombres](#61-nombres) | 🧪 |
 | Las reglas de negocio no viven en Views | 👁 |
@@ -524,6 +598,25 @@ categoría, dónde ocurre y cómo se corrige.
 - El actualizador compara `versionCode % 1000`: el número de build debe
   quedarse por debajo de 1000 mientras se use ese esquema.
 
+### 5.4. Reglas permanentes
+
+Protegen la escalabilidad y la privacidad. Las de arquitectura son las de 4 y
+5; las de sesión están en [Estado con Riverpod](#62-estado-con-riverpod) y
+[API, sesión y errores](#9-api-sesión-y-errores); las de hora, en
+[Fechas y horas](#65-fechas-y-horas); las de marcación, en
+[6.8](#68-marcación-móvil-reglas-del-dominio). Además:
+
+- La ubicación se obtiene solo dentro del flujo de marcación que la persona
+  abre: no hay seguimiento en segundo plano ni se guardan recorridos.
+- La app no decide la validez definitiva de una marca: los datos oficiales de
+  ManPower prevalecen sobre cualquier estimación, y las rechazadas y en
+  revisión siguen visibles en el historial.
+- Una notificación **nunca** registra asistencia.
+- No se registran contraseñas, tokens, firmas ni coordenadas.
+- Las simulaciones (integridad, avisos de demostración, backend falso) quedan
+  aisladas: se activan a propósito o viven en `test/`.
+- Cada regla y cada modelo existen una sola vez.
+
 ---
 
 ## 6. Convenciones
@@ -554,6 +647,8 @@ propio de KAIS?*
 | Inyección y consultas derivadas | `<x>_providers.dart` | Sin ViewModels de pantalla dentro |
 | Coordinador de efectos | `<tema>_sync.dart` | |
 | Contrato de repositorio | `domain/<x>_repository.dart` | `<X>Repository` |
+| Caso de uso (solo si combina reglas o repositorios) | `domain/<verbo>_<x>.dart` | `RegistrarMarcacion`, `ComprobarMarcacion` |
+| Contratos de capacidades del equipo | `domain/servicios_<x>.dart` | `Servicio<Capacidad>` |
 | Repositorio remoto / local | `data/api_<x>_repository.dart` · `data/local_<x>_repository.dart` | `Api<X>Repository` · `Local<X>Repository` |
 | Persistencia interna | `data/<x>_store.dart` | |
 
@@ -580,6 +675,80 @@ transversal o infraestructura, es un `Controller` (en `core/`, siempre
 - Nada de peticiones ni efectos dentro de `build()` de un widget.
 - Después de un `await`, comprobar `ref.mounted` antes de tocar el estado.
 - Datos privados: observar `sesionIdProvider` para descartar la sesión anterior.
+  Cambia al iniciar, restaurar, expirar y cerrar sesión; **no** al renovar el
+  token (los formularios y las consultas abiertas sobreviven a un refresh).
+- **Sesión lógica.** Tres identidades distintas: `installationId` (el celular),
+  `sesionId` (un inicio de sesión) y el `accessToken` (renovable).
+  `SessionTokenController` es el único responsable del token, de su identidad
+  y de su copia en el almacenamiento seguro:
+
+  | Operación | `sesionId` | Token |
+  |---|---|---|
+  | `iniciar` (login) | Nueva, aunque entre el mismo usuario | Se guarda |
+  | `restaurar` (arranque) | Nueva (sesión restaurada) | Se recupera del almacenamiento |
+  | `renovar` | **Se conserva** | Se sustituye |
+  | `expirar` / `cerrar` | Finaliza | Se borra |
+  | `suspender` | Finaliza solo en memoria | Se conserva guardado (restauración sin red o con 5xx) |
+
+  Toda lectura, escritura y borrado del almacenamiento pasa por una única
+  cola: un borrado viejo nunca elimina el token de una sesión nueva y las
+  escrituras se esperan. Los resultados tardíos se descartan: una restauración
+  o un refresh que termina después de un logout o de otro login no restaura
+  nada, y un login que termina después de un logout lanza
+  `SessionChangedException`. Las renovaciones simultáneas de la misma sesión
+  se agrupan en una; al finalizar la sesión, quien esperaba su renovación
+  sigue al instante (y recibe `SessionChangedException`) sin esperar al
+  servidor, y una sesión nueva nunca se une a la renovación de la anterior.
+- **Restauración sin red.** Si `/auth/me` falla por red, 5xx o una respuesta
+  inesperada al arrancar, la sesión se `suspende` (el token guardado se
+  conserva), `authViewModelProvider` queda en error y el splash ofrece
+  «Reintentar» (vuelve a restaurar) o «Ir al inicio de sesión»
+  (`omitirRestauracion`). Este provider no tiene reintentos automáticos, para
+  que una restauración nunca coincida con un login en curso. Un 401 o un
+  código de la política de sesión sí la finalizan y llevan al login.
+- **Login.** `LoginViewModel` lleva un estado `sealed` `LoginState`
+  (`LoginInicial`, `PreparandoEquipo`, `Autenticando`, `EquipoPendiente`,
+  `EquipoBloqueado`, `CredencialesInvalidas`, `DemasiadosIntentos`,
+  `ErrorDeConexion`, `ErrorDeEquipo`, `LoginCompletado`); quién está dentro
+  sigue siendo solo de `AuthViewModel`. Un intento en curso ignora otra
+  pulsación. La contraseña llega como argumento y no se guarda: está en el
+  controlador de texto de `LoginPage`, que se limpia con «Cambiar de usuario»,
+  si el celular está bloqueado y al salir. «Cambiar de usuario» también
+  **cancela** el intento en curso (`cancelarIngreso`): su respuesta tardía no
+  autentica y, si el token alcanzó a guardarse, se borra. El reintento tras la aprobación es **solo manual** (sin sondeo:
+  el contrato limita los intentos).
+- **Renovación.** `AuthViewModel.renovarSesion` llama a `POST /auth/refresh`
+  dentro de `renovar`, sustituye el token y publica usuario y permisos (si no
+  cambiaron no notifica). La decide un único coordinador,
+  [`renovacionSesionSyncProvider`](lib/features/auth/presentation/renovacion_sesion_sync.dart):
+  una vez al restaurar la sesión y tras cada regreso efectivo desde segundo
+  plano (`hidden`/`paused` → `resumed`; `inactive` → `resumed` no cuenta),
+  sin intervalo fijo. En un regreso pide además recargar las consultas en uso
+  con `refrescarDatosProvider`, sin tocar el mes elegido ni los formularios
+  abiertos. La recarga se pide **con la renovación ya en curso**: `ApiClient`
+  retiene esas consultas y salen una sola vez al terminar (pedirla al final
+  repetiría las que empezaron mientras tanto, p. ej. por un cambio de día).
+  Como el ciclo de vida lo entrega `MainShell`, una ruta con sesión debe
+  apilarse **sobre** el shell (`push`), no reemplazarlo. En el splash no hace
+  falta: la sesión se renueva al entrar.
+  - Como el refresh no pasa por la política, el ViewModel la aplica: 401
+    (también `EQUIPO_BLOQUEADO`) y 403 `EQUIPO_REQUERIDO` guardan el motivo y
+    expiran la sesión. Sin red, 5xx, 429 o un 200 mal formado conservan la
+    sesión y el token. Si el servidor sí renovó pero la respuesta se perdió,
+    la siguiente petición da 401 y pide el login.
+  - **Si el token nuevo no se puede guardar** (se intenta dos veces), la
+    sesión sigue con él en memoria y la próxima renovación vuelve a
+    guardarlo. Si la app se cierra antes, al abrirla se usa el anterior; el
+    contrato no dice si sigue valiendo: si da 401, se pide el login.
+- **Usuario actual.** `usuarioActualProvider` conserva al último usuario solo
+  mientras alguna pantalla privada lo observa (la transición al login) y se
+  descarta con ella: sin sesión ni pantallas lanza `StateError`, y al entrar
+  otra persona nunca devuelve a la anterior.
+- **Logout.** `signOut` cierra la sesión local **de inmediato** (aunque haya
+  una renovación pendiente o no haya red) y después envía `POST /auth/logout`
+  con el token de la sesión cerrada (`bearer`), sin pasar por la política. El
+  borrado del token guardado se intenta dos veces, y ningún fallo del almacén
+  o del servidor impide salir.
 - Diferenciar "sin datos" de "error al cargar": un error nunca se muestra como
   lista vacía o saldo cero.
 - Las *Mutations* de Riverpod son experimentales: no se usan por ahora.
@@ -594,7 +763,8 @@ transversal o infraestructura, es un `Controller` (en `core/`, siempre
 | Pantalla con varias partes | Clase inmutable `<Flujo>State` |
 
 Un mismo estado se representa con un solo mecanismo. El proyecto usa
-`sealed` en [`AccionAviso`](lib/shared/domain/avisos/accion_aviso.dart) y en
+`sealed`, por ejemplo, en
+[`AccionAviso`](lib/shared/domain/avisos/accion_aviso.dart) y en
 `EnvioSolicitud` del
 [formulario de vacaciones](lib/features/vacaciones/presentation/solicitud_vacaciones_view_model.dart).
 
@@ -618,7 +788,17 @@ contenedor raíz con
   todo `ProviderScope` y `ProviderContainer` declara `retry`
   (`reintentoLectura`, o `(_, _) => null` si la prueba no trata de
   reintentos); la prueba de arquitectura lo comprueba.
-- **Las escrituras** (crear, editar, anular) son acciones explícitas del
+- `ApiClient` nunca repite una petición por su cuenta: los reintentos solo
+  existen en esta política de lecturas. La única excepción es un 401 de un
+  token que una renovación sustituyó durante el viaje (misma sesión): el
+  servidor no ejecutó nada y la petición se repite **una vez** con el token
+  nuevo (ver [API, sesión y errores](#9-api-sesión-y-errores)). Los tiempos y límites están cubiertos
+  por `test/core/network/api_client_test.dart`.
+- **Excepción contractual de la marcación:** si el desafío venció
+  (`NONCE_USADO_O_VENCIDO`), `RegistrarMarcacion` pide otro y envía **una vez**
+  más (ver [6.8](#68-marcación-móvil-reglas-del-dominio)). Una respuesta
+  perdida nunca se reenvía.
+- **Las escrituras** (crear, editar, anular, marcar) son acciones explícitas del
   ViewModel: no se ponen dentro de un provider que se recalcule y no se
   reintentan solas. Si se pierde la respuesta, el ViewModel comprueba el
   resultado antes de permitir un reenvío.
@@ -644,22 +824,254 @@ zona del teléfono:
 | Necesidad | Usar |
 |---|---|
 | Hoy y ahora de negocio | `BusinessClock.today()` · `BusinessClock.now()` |
-| Instante ISO de la API | `BusinessClock.fromInstant()` |
+| Instante ISO de la API (hora de pared) | `BusinessClock.fromInstant()`: exige `Z` o desplazamiento |
+| Instante con toda su precisión (UTC) | `BusinessClock.parseInstant()`: exige `Z` o desplazamiento; `fromUtc()` lo lleva a hora de pared |
 | Fecha `AAAA-MM-DD` de la API | `BusinessClock.parseDate()` · `BusinessClock.formatDate()` |
-| Hora `HH:mm` de la API | `BusinessClock.parseTime()` → [`ClockTime`](lib/core/utils/clock_time.dart) (no `TimeOfDay`: es de Material) |
+| Hora de la API (`08:00`, `08:00:00`, ISO con `Z` o con desplazamiento) | `BusinessClock.parseTime()` / `parseTimeOrNull()` → [`ClockTime`](lib/core/utils/clock_time.dart) en hora de Bolivia (no `TimeOfDay`: es de Material). `null` o vacío = no disponible; un formato inválido lanza `FormatException` y el repositorio de Asistencias lo convierte en un error controlado |
 | Quitar la hora o comparar días | [`Dates.dateOnly()`](lib/core/utils/dates.dart) · `Dates.isSameDay()` (no `DateUtils`) |
 | Cambio de día con la app abierta | `businessDayProvider` |
 | Días hábiles | [`dias_habiles.dart`](lib/core/utils/dias_habiles.dart) |
 | Mostrar fechas y duraciones | `Fmt` |
 
-`DateTime.now()` solo para tiempos técnicos (retención, pausas, caché), nunca
-para decidir algo de negocio.
+`DateTime.now()` solo para tiempos técnicos (animaciones, tiempos de espera,
+pausas, caché), nunca para decidir algo de negocio. La única hora real del
+teléfono que se envía al servidor es `fechaHoraTelefono` (UTC, sin corregir):
+se obtiene con `BusinessClock.deviceNowUtc()`.
+
+**Reloj sincronizado.** `BusinessClock` no lee la hora del teléfono: usa
+[`ServerClock`](lib/core/utils/server_clock.dart), que guarda una referencia
+UTC del servidor y le suma el tiempo transcurrido (`Stopwatch`).
+
+```text
+cabecera Date (cada respuesta)  ─┐
+horaServidor (contexto marcación)─┴─► ServerClock ─► BusinessClock ─► businessDayProvider ─► pantallas
+```
+
+- **Orígenes:** `ServerTimeSource.context` (`horaServidor` del contexto de
+  marcación, prioridad 1) y `.httpDate` (cabecera `Date`, prioridad 2; la
+  conecta `app/bootstrap.dart` a `serverDateHandlerProvider`). Una cabecera no
+  pisa una referencia de contexto de menos de 5 minutos.
+- **Se descarta** una muestra con latencia mayor de 2 s o negativa, y una
+  respuesta tardía (enviada antes que la que dio la referencia vigente; el
+  orden se mide con el reloj monotónico, no con el del teléfono).
+- **Suspensión:** el `Stopwatch` no avanza mientras Android duerme. Si el reloj
+  de pared del teléfono avanzó más de 2 min que el monotónico desde la
+  referencia (suspensión, o el usuario adelantó la hora), la referencia queda
+  obsoleta; si fue hacia atrás sigue válida. También caduca a las 12 h. Una
+  muestra cuya petición atravesó una suspensión (latencia de pared y
+  monotónica difieren más de 2 s, `wallLatency`) se descarta: traería la hora
+  de antes de dormir.
+- **Vigencia derivada:** `synchronized` no se guarda, se calcula en cada
+  lectura. Cuando la referencia pasa de vigente a obsoleta (o al revés),
+  `ServerClock` avisa a sus oyentes en una microtarea (nunca dentro de un
+  `build`), así `businessDayProvider` se revisa aunque no llegue otra muestra.
+- **Hora adelantada a mano:** sin canal nativo no se distingue de una
+  suspensión, así que también cae a la hora provisional. Se corrige con la
+  siguiente respuesta de ManPower (al volver a la app se recargan los datos
+  en uso y, con la renovación de sesión al volver a primer plano, siempre hay
+  una petición). Un reloj que cuente el tiempo dormido (p. ej.
+  `elapsedRealtime` en Android) lo resolvería y queda como mejora futura.
+- **Sin referencia vigente** `nowUtc()` devuelve la hora del teléfono:
+  `BusinessClock.synchronized` es `false` y esa hora es provisional, no se
+  presenta como oficial.
+- `BusinessClock.now()` devuelve un `DateTime` de pared cuyos campos son los de
+  Bolivia: **nunca** se le aplica `.toUtc()` ni se compara con un instante.
+  Para comparar con un instante se convierte este con `fromInstant`.
+- `businessDayProvider` cambia solo cuando cambia el día (medianoche de
+  Bolivia, al reanudar la app o ante una corrección relevante del reloj o la
+  caducidad de su referencia, que también recalcula la próxima medianoche;
+  la espera se calcula en UTC para que el horario de verano de la zona del
+  teléfono no la altere). Ningún provider global se
+  reconstruye por segundo: solo los relojes visibles (Marcar cada segundo,
+  Inicio cada minuto) tienen su propio temporizador.
+- **En pruebas:** `RelojDePrueba.instalar()` ([`reloj_negocio.dart`](test/support/reloj_negocio.dart))
+  instala un reloj controlable (teléfono, suspensión y cambios manuales de hora)
+  y lo restaura con `BusinessClock.reset()` al terminar. Las pruebas que solo
+  fijan el instante pueden asignar `BusinessClock.nowUtc`.
 
 ### 6.6. Dependencias externas
 
 Una dependencia nueva se justifica (qué resuelve que el proyecto no tenga) y
 se documenta aquí si afecta la arquitectura. No se introducen BLoC, GetIt,
 otro router ni generación de código sin una decisión explícita.
+
+`uuid` (UUID v4 de la instalación) y `crypto` (SHA-256 de `requestHash` y de
+`clientDataHash`) están declaradas directamente. La firma y la integridad usan
+las APIs oficiales de cada plataforma (Android Keystore, Secure Enclave, Play
+Integrity `com.google.android.play:integrity`, App Attest), sin plugins de
+terceros, detrás del canal `kais/device`.
+
+`local_auth` (con `local_auth_android` y `local_auth_darwin`, para los textos
+del diálogo en español) pide la huella o el rostro al marcar.
+
+La ubicación **no** usa `geolocator`: se revisó la versión 14.2.0 y en Android
+solo entrega la hora del GPS de cada posición (`Location.getTime()`), no
+`elapsedRealtimeNanos`, así que no permite saber cuánto tiene una lectura sin
+depender del reloj del teléfono. Se usa un servicio propio pequeño
+(`kais/ubicacion`) sobre `LocationManager` y Core Location, sin Google Play
+Services.
+
+### 6.7. Asistencias: marcas mixtas y jornada en vivo
+
+El historial mezcla marcas del reloj biométrico y del celular. Reglas que
+`asistencias/` aplica y que ningún otro módulo debe reinterpretar:
+
+- **Fuente** ([`FuenteMarca`](lib/features/asistencias/domain/fuente_estado_marca.dart)):
+  `BIOMETRICO`, `MOVIL`, `MANUAL` (corrección de RRHH) o `desconocida`
+  (conserva el texto en `fuenteCodigo`). Una marca del contrato original, que
+  solo trae fecha y dispositivo, es biométrica. Los tramos traen
+  `entradaFuente` y `salidaFuente`.
+- **Estado** (`EstadoMarca`, solo marcas del celular): `VALIDA` "Válida",
+  `PENDIENTE` "En revisión", `APROBADA` "Aprobada por RRHH", `RECHAZADA`
+  "Rechazada"; uno nuevo se muestra tal cual llega. Las pendientes y las
+  rechazadas **siguen visibles** en el historial, con su sucursal y sus motivos
+  legibles (`textoMotivoMarca`).
+- **`dispositivoVinculado` solo dice si hay reloj asociado.** Un empleado sin
+  reloj puede tener marcas del celular: ningún texto ni cálculo lo interpreta
+  como "sin marcaciones".
+- **`marcasPendientes`** es el contador del **periodo** consultado (la
+  pantalla muestra "Marcas en revisión"); no es el de hoy. En el contrato
+  original no llega (`null`).
+- **Contrato original vigente:** lo que el nuevo no menciona sigue
+  aceptándose. `ResumenAsistencias` conserva `empleadoId`, `nombre`,
+  `apellido` y `ci` como opcionales.
+- **Instantes:** `Marcacion.instante` conserva el UTC con milisegundos; `fecha`
+  es la hora de pared de Bolivia, solo para mostrar. Un instante sin zona
+  explícita es un error controlado: leerlo dependería de la zona del teléfono.
+
+**Jornada de hoy.** [`JornadaEnVivo`](lib/features/asistencias/domain/jornada_en_vivo.dart)
+es el resultado inmutable que leen Inicio, el detalle de la jornada y Perfil
+(`jornadaEnVivoProvider`); no se recalcula en cada pantalla.
+
+| Situación | `origen` | Qué se muestra |
+|---|---|---|
+| ManPower entrega tramos con alguna marca | `oficial` | Minutos de los tramos. Solo el tramo abierto cuenta en vivo con la hora de negocio y se identifica como provisional |
+| Sin tramos con marcas y registros completos | `estimacion` | Suma local con las marcas candidatas ("estimadas", con una nota que lo explica) |
+| Sin tramos y faltan registros o no se leyeron, o no se pudo leer el reporte | `insuficiente` | "—": ni una cifra ni "Sin marcar" (`estado` es `null`) |
+
+Candidatas para estimar: reloj y celular `VALIDA` o `APROBADA`. **Nunca**
+`PENDIENTE`, `RECHAZADA`, de estado o fuente desconocidos ni `MANUAL`. Una
+marca `VALIDA` puede no figurar en los tramos mientras no llegue la fecha de
+vigencia que fija RRHH: lo oficial manda y la aprobación posterior se ve al
+actualizar (no hay aviso push).
+
+Al estimar, las marcas separadas por 15 minutos o menos
+(`ventanaMarcasRepetidasMin`, el valor por defecto de ManPower) cuentan como
+una sola: quien marca en el reloj y en el celular al llegar no "sale" dos
+minutos después. Se toma la más temprana al entrar y la más tardía al salir;
+el historial sigue mostrando todas. El tramo abierto cuenta sin tope hasta que
+llegue su salida, siempre identificado como provisional.
+
+**Consulta de registros.** Un día o periodo corto se pide con `limit=100` y,
+si `totalPages > 1`, se descargan las demás páginas
+([`RegistrosPeriodo`](lib/features/asistencias/domain/registros_periodo.dart),
+`registrosPeriodoProvider`). Se comprueba que las páginas sean las pedidas,
+repitan el mismo total, pertenezcan al periodo y no traigan marcas ya recibidas
+en otra página. Si algo falta o se contradice, el resultado queda incompleto
+(`completo == false`, con lo que sí llegó) y el cálculo no se presenta como
+completo; quien busque una marca no debe concluir que no existe. Falla con
+error si no llega la primera página o si terminó la sesión. El historial
+mensual sigue paginado de 30 en 30 y su página la lleva
+`MarcacionesMesViewModel`. El `limit` forma parte de la identidad de la
+consulta (`ConsultaMarcaciones`).
+
+### 6.8. Marcación móvil: reglas del dominio
+
+[`marcacion_movil/domain/`](lib/features/marcacion_movil/domain/) no conoce
+plugins, red ni Riverpod: recibe el repositorio y las capacidades del equipo
+como contratos, que implementa
+[`data/`](lib/features/marcacion_movil/data/):
+
+| Clase | Contrato | Notas |
+|---|---|---|
+| `ApiMarcacionRepository` | `MarcacionRepository` | Traduce `ApiException` con `ErrorMarcacion.desdeRespuesta`; sin red, `SinRespuestaConcluyente.sinRed()`; un `201` ilegible es incierto. Entrega `horaServidor` y lo que tardó el contexto (cronómetro y hora del teléfono, para descartar una suspensión a mitad) a quien sincroniza el reloj |
+| `UbicacionEquipo` | `ServicioUbicacion` | Canal `kais/ubicacion`. `estadoPermiso()` consulta sin preguntar; solo `pedirPermiso()` abre el diálogo del sistema. El GPS se enciende solo mientras se observa u obtiene. `obtenerPosicion()` descarta lecturas de más de 10 s, espera hasta 4 s a mejorar de 20 m y termina a los 15 s. `abrirAjustes(causa)` |
+| `BiometriaEquipo` | `ServicioBiometria` | Solo huella o rostro (sin PIN). Sin sensor o sin registro: `noDisponible`; cancelar, agotar el tiempo o bloquear el sensor: `cancelada`. No consulta antes los registrados: iOS responde «ninguno» también con el sensor bloqueado |
+| `SeguridadEquipo` | `ServicioFirma`, `ServicioIntegridad` | Usa la identidad registrada en el login y **nunca** la crea ni la regenera: llave o id perdidos → `IdentidadPerdida`, que avisa que el siguiente login registra **otro celular** y RRHH debe aprobarlo. `FirmaInvalida` es solo la del servidor. La integridad pasa por `DeviceIntegrity` y sus fallos no impiden marcar |
+
+Permisos de ubicación: las lecturas (`observar()`, `obtenerPosicion()`) nunca
+preguntan; sin permiso fallan con su causa. `permisoDenegado` al consultar
+significa «se puede pedir» (nunca pedido, negado, revocado o caducado «solo
+esta vez»); Android solo revela un bloqueo al pedirlo. En Android,
+`MainActivity.onStop` apaga el GPS aunque haya una marca a medias.
+`ubicacionSimulada` viene de `Location.isMock` /
+`isFromMockProvider` y de `isSimulatedBySoftware`; una lectura sin ese dato se
+descarta. No se registran coordenadas, firmas ni tokens.
+
+- **Geocerca** (`evaluacion_geocerca.dart`): decide la sucursal más cercana
+  (Haversine) con el radio y la precisión máxima **del contexto**, aunque otra
+  más lejana alcance al empleado: así lo hace el servidor.
+  `distancia − precisión > radio` bloquea; precisión peor que la máxima, o
+  distancia entre el radio y radio + precisión, advierte. Solo orienta: decide
+  el servidor. Una sucursal sin coordenadas, radio o precisión se omite.
+- **Posición reciente** (`ubicacion_marcacion.dart`): como máximo 30 s
+  (decisión de la app). Su edad es la que informa el sistema al entregarla
+  (`edadAlRecibir`, que delata una guardada en caché) más el tiempo en la app,
+  según el reloj del teléfono que más avanzó (`MomentoTelefono`: hora y
+  cronómetro). No se compara la hora del GPS con la del teléfono: con el
+  teléfono desfasado ninguna serviría.
+- **Envío** (`RegistrarMarcacion`): refresca el contexto justo antes del
+  desafío, verifica biometría si se pide, prepara cada envío una sola vez
+  (`toStringAsFixed(6)`, punto decimal en cualquier idioma; hora real del
+  teléfono en UTC) y firma `nonce|latitud|longitud|fechaHoraTelefono`. Si el
+  desafío venció (lo dice `NONCE_USADO_O_VENCIDO` o la hora del servidor antes
+  de enviar) repite una sola vez con otro desafío, la hora de ese momento y una
+  posición que siga siendo reciente. Los errores HTTP se traducen con
+  `ErrorMarcacion.desdeRespuesta`.
+- **Biometría e integridad:** cancelar la huella o el rostro detiene la marca;
+  si el teléfono no los tiene, se envía declarando `NINGUNA`. Un fallo de la
+  integridad se envía sin token. En ambos casos el servidor la deja en revisión.
+- **Sin respuesta** (red, tiempo agotado, 408, 5xx o respuesta ilegible):
+  **nunca se reenvía**. Queda un `IntentoMarcacion` en memoria, sin coordenadas,
+  firma, token ni desafío. Su intervalo está en la hora del servidor:
+  `horaServidor` del contexto previo más lo transcurrido desde que se pidió.
+- **Comprobación** (`ComprobarMarcacion`): busca una marca del celular nueva en
+  el contexto y, si hace falta (última del reloj o cambio de día), en los
+  registros de los días del intento, nunca futuros. El historial no trae el id
+  de la marca: con varias candidatas o registros incompletos el resultado sigue
+  incierto; una marca anterior que cambió de estado no se atribuye al intento.
+- Si cambia la sesión, los resultados se descartan.
+
+#### Pantalla Marcar
+
+[`presentation/`](lib/features/marcacion_movil/presentation/) separa lo que
+dura la pantalla de lo que dura la sesión:
+
+| Pieza | Vive | Qué hace |
+|---|---|---|
+| `MarcacionViewModel` (`autoDispose`) | Con la pantalla | Contexto, explicación y permiso, posición en vivo. Al salir o pasar a segundo plano apaga el GPS y sus temporizadores |
+| `EnvioMarcacionViewModel` | Con la sesión | Estado `sealed` del envío (`SinEnviar`, `Preparando`, `VerificandoBiometria`, `Enviando`, `PorConfirmar`, `Comprobando`, `Registrada`, `EnvioFallido`). Cerrar la pantalla no lo interrumpe; cerrar sesión lo borra |
+
+- El envío se bloquea desde la primera pulsación. Con una respuesta perdida se
+  comprueba solo una vez; si queda incierto o falla, no se puede volver a
+  marcar: se ofrece comprobar de nuevo y ver los registros.
+- **Salida de un intento incierto** (varias marcas posibles, una de origen
+  desconocido o registros incompletos): nunca es automática. «Mi marca no
+  aparece» sale solo si el servidor respondió y sigue sin aclararse, el
+  empleado abrió sus registros y pasaron 2 minutos
+  (`PorConfirmar.esperaDescarte`). Pide confirmación, comprueba una vez más y,
+  si sigue incierto, solo desbloquea el botón: hay que volver a pulsarlo. Una
+  comprobación fallida no la habilita.
+- Un resultado ya mostrado se retira al volver a entrar o al volver a la app
+  («Marca registrada» de ayer no puede parecer la de hoy); uno que llegó con la
+  app oculta se muestra al volver, y lo que está por confirmar nunca se retira.
+  Con la pantalla abierta a medianoche, el contexto se pide de nuevo.
+- Un error antes de enviar (sin red en el contexto o el desafío, biometría,
+  firma) nunca es «por confirmar».
+- Tras un `201` (válida, en revisión o rechazada) se recargan el contexto y las
+  consultas de asistencia en uso.
+- El diálogo del permiso de ubicación solo sale al pulsar «Permitir», después
+  de explicar para qué: cada vez que se abre la pantalla o se vuelve a la app
+  se consulta el permiso sin preguntar y, si falta, se muestra la explicación.
+- Una primera posición dudosa espera 4 s a mejorar antes de mostrarse y activar
+  el botón. Las posiciones (una por segundo) solo reconstruyen su sección y el
+  botón.
+- El reloj avanza cada segundo solo dentro de su widget y mientras se ve; dice
+  «Hora oficial de Bolivia» solo con el reloj sincronizado (`horaServidor` del
+  contexto entra como `ServerTimeSource.context`).
+- El botón solo orienta: se desactiva fuera de la geocerca, sin posición, con
+  la marcación deshabilitada o sin sucursales. Una cuenta sin empleado
+  vinculado ve un aviso y no hace ninguna petición.
 
 ---
 
@@ -689,12 +1101,14 @@ local; si se repite, pasa a los tokens.
 | Necesidad | Componente |
 |---|---|
 | Botón principal, enlace, botón circular | `PrimaryButton`, `LinkButton`, `CircleIconButton` |
+| Aviso sobre el celular en el login | `AvisoEquipo` (`EquipoPendienteView`, `EquipoBloqueadoView`, en `auth/presentation/widgets/`) |
 | Listas agrupadas y filas | `GroupedList`, `GroupedRow`, `GroupedTile`, `GroupedTextField` |
 | Hoja modal | `showAppBottomSheet`, `BottomSheetLayout` |
 | Confirmación | `showConfirmDialog` |
 | Selector de fecha | `showAdaptiveDatePicker` (rueda en iOS, calendario en Android) |
 | Carga, error y reintento | `AsyncValueView`, `ErrorMessage` |
 | Superficie de vidrio y página | `GlassSurface`, `PageScaffold`, `PageScrollView` |
+| Paso en curso de una marca (sin giro con movimiento reducido) | `IndicadorProgreso` (`marcacion_movil/presentation/widgets/`) |
 | Encabezados y textos | `SectionHeader`, `CaptionText`, `StatValue` |
 | Otros | `SegmentedControl`, `StatusLabel`, `FeedbackBanner`, `InfoChipGrid`, `AppToggle`, `TapScale`, `ThemeToggle`, `AppLogo` |
 
@@ -727,7 +1141,8 @@ carga, vacío y error, y el comportamiento de Android e iOS.
 ### 8.1. Rutas
 
 - Rutas en [`app_routes.dart`](lib/app/router/app_routes.dart): `/`
-  (splash), `/login`, `/inicio`, `/vacaciones`, `/asistencias`, `/perfil`.
+  (splash), `/login`, `/inicio`, `/vacaciones`, `/asistencias`, `/perfil` y
+  `/marcar`.
 - Pestañas en [`app_destinations.dart`](lib/app/router/app_destinations.dart):
   el router (`StatefulShellRoute.indexedStack`) y la barra se generan a partir
   de esa lista. Cada pestaña define su icono Material y su SF Symbol.
@@ -735,6 +1150,13 @@ carga, vacío y error, y el comportamiento de Android e iOS.
   recibe la acción por constructor desde `app_destinations.dart` (por
   ejemplo `InicioPage(verAsistencias: …)`).
 - Guardas de sesión en [`app_router.dart`](lib/app/router/app_router.dart).
+- `/marcar` es una ruta secundaria y protegida, sobre la barra: se abre con
+  `push` desde Inicio y Asistencias y «atrás» vuelve a la pestaña de origen.
+  El shell queda montado debajo, porque en él viven los coordinadores de la
+  sesión (la renovación al volver a primer plano). Abierta por enlace directo
+  (`go`), el router la rehace como Inicio con `/marcar` encima.
+- Al pulsar un recordatorio de jornada se abre `/marcar` (ver
+  [10.1](#101-notificaciones-del-teléfono)).
 
 ### 8.2. Barra inferior
 
@@ -768,9 +1190,97 @@ carga, vacío y error, y el comportamiento de Android e iOS.
 | Canal | Plataforma | Uso |
 |---|---|---|
 | `kais/appearance` | iOS | Forzar claro u oscuro en las vistas nativas |
+| `kais/device` | Android e iOS | Identidad e integridad del celular (ver 8.4) |
+| `kais/ubicacion` y `kais/ubicacion/posiciones` | Android e iOS | Permiso, ajustes y lecturas de ubicación al marcar (`LocationChannel.kt` / `.swift`) |
 | `kais/actualizacion` | Android | versionCode, ABIs, permiso e instalación del APK, abrir el navegador (`MainActivity.kt`) |
+| `MainActivity.onCreate` | Android | Evita atender otra vez una notificación ya pulsada cuando Android recrea la pantalla (ver 10.1) |
 | `MainActivity.onWindowFocusChanged` | Android | Vuelve a pedir los márgenes de las barras del sistema al recuperar el foco (ver 8.2) |
 | Plugin `native_glass_navbar` | iOS | Barra Liquid Glass |
+| Plugin `local_auth` | Android e iOS | Huella o rostro al marcar |
+
+**Permisos de la marcación.** Android: `ACCESS_FINE_LOCATION`,
+`ACCESS_COARSE_LOCATION` y `USE_BIOMETRIC`; iOS:
+`NSLocationWhenInUseUsageDescription`,
+`NSLocationTemporaryUsageDescriptionDictionary` (precisión completa cuando solo
+se dio la aproximada) y `NSFaceIDUsageDescription`. **Nada de
+ubicación en segundo plano** (ni `ACCESS_BACKGROUND_LOCATION`, ni servicios en
+primer plano, ni «Always»): al agregar un plugin, revisa el manifiesto
+fusionado (`build/app/intermediates/merged_manifest/`).
+
+Por `local_auth`, `MainActivity` es un `FlutterFragmentActivity` y los temas de
+Android (`values*/styles.xml`) heredan de `Theme.AppCompat` (sin eso el diálogo
+de huella falla en Android 8 o anterior), con `android:colorBackground` blanco o
+negro: el gris de AppCompat cambiaría el fondo del arranque. `LocationChannel.swift` está en
+`Runner.xcodeproj` pero, como el resto de `.swift`, **no se compiló** (sin Mac).
+
+### 8.4. Identidad e integridad del equipo
+
+Código: `core/platform/device_channel.dart` (canal), `device_integrity.dart`
+(tokens y atestación), `core/storage/installation_storage.dart` (identidad),
+`device_providers.dart` (providers). Nativo: `DeviceChannel`,
+`DeviceIdentityService` y `DeviceIntegrityService` en
+`android/app/src/main/kotlin/…` y `ios/Runner/` (`.kt` y `.swift`).
+
+- **Identidad de instalación:** UUID v4 en almacenamiento seguro más una llave
+  ECDSA P-256 en hardware (Keystore con StrongBox y alternativa TEE; Secure
+  Enclave). Es independiente de la sesión: cerrar sesión, cambiar de empleado
+  y actualizar la app **no** la tocan.
+- **Formatos del contrato:** clave pública en base64 (Android SPKI DER de 91
+  bytes; iOS `04‖X‖Y` de 65 bytes) y firma ECDSA SHA-256 en DER, que se envía
+  en base64 estándar. El canal valida la forma de la clave (cabecera P-256
+  completa) y de la firma.
+- **`InstallationStorage.ensureIdentity()`** aplica la matriz de pérdida de
+  llaves:
+
+  | Id | Llave | Resultado |
+  |---|---|---|
+  | ausente | ausente | identidad inicial |
+  | presente | operativa | se reutiliza |
+  | presente | perdida o invalidada | identidad nueva (id y llave) |
+  | ausente confirmado | existe | identidad nueva coherente |
+  | presente | temporalmente inaccesible | no se toca nada; `InstallationException(temporarilyUnavailable)` |
+  | lectura dudosa | — | `InstallationException(indeterminate)`, nunca regenera |
+  | — | plataforma incompatible | `InstallationException(unsupported)` |
+
+  Una firma rechazada por el servidor (`403 FIRMA_INVALIDA`) **no** pasa por
+  aquí y nunca regenera la identidad. Al regenerar se borra primero lo viejo
+  (marca, id, App Attest, llave) y el id nuevo se escribe al final: una
+  interrupción siempre se repara en el siguiente arranque. En iOS una marca
+  local en `SharedPreferences` detecta reinstalaciones (el Keychain sobrevive);
+  Android no la usa, porque desinstalar ya borra todo.
+- **Almacén propio:** el id no comparte espacio con el token. En Android usa
+  `resetOnError: false`: el valor por defecto del plugin borra lo que no pudo
+  descifrar y devuelve `null`, y un fallo pasajero parecería "id ausente". En
+  iOS usa `first_unlock_this_device` (no viaja a otro iPhone).
+- **Pérdida de llave en Android:** solo `KeyPermanentlyInvalidatedException` o
+  un código del Keystore de llave corrupta o inexistente. Una
+  `UnrecoverableKeyException` sin esa causa es temporal.
+- **Errores nativos:** `DeviceException` con `DeviceErrorCode`
+  (`keyUnavailableTemporarily`, `keyPermanentlyInvalidated`, `keyNotFound`,
+  `unsupported`, `integrityUnavailable`, `integrityFailed`,
+  `integrityKeyInvalid`, …). Los fallos de integridad devuelven `null` y la
+  marca queda `PENDIENTE`; no son un rechazo. Marcación llama a
+  `DeviceIntegrity.prepare()` y `tokenFor()`, nunca al canal directamente: así
+  se respeta el modo simulado.
+- **Android:** el Keystore no se incluye en copias de seguridad y los
+  archivos/preferencias de la app (donde `flutter_secure_storage` guarda el id)
+  están excluidos en `backup_rules.xml` y `data_extraction_rules.xml`
+  (`allowBackup="false"`): el id nunca viaja a otro teléfono.
+- **iOS:** App Attest y Secure Enclave son llaves distintas. La atestación se
+  genera una vez por identidad y se reenvía en cada login (Apple solo permite
+  atestiguar una llave una vez). Una llave ya atestiguada no se reemplaza
+  aunque Apple la dé por inválida: el servidor valida la atestación una sola
+  vez por celular y rechazaría las aserciones de otra; sin token la marca queda
+  `PENDIENTE`. No se pueden compilar aquí: los tres `.swift`
+  están agregados a `Runner.xcodeproj` pero **no se compilaron** (sin Mac).
+- **Pruebas:** `test/core/platform/`, `test/core/storage/` y
+  `test/support/fake_device_channel.dart`. Las claves y firmas reales solo se
+  comprueban en un dispositivo. El contrato no trae una firma completa que
+  verificar: la prueba usa un vector P-256 propio sobre su cadena de ejemplo,
+  verificado aparte con `openssl`.
+
+Lo que falta confirmar fuera de la app está en
+[Validaciones externas pendientes](#134-validaciones-externas-pendientes).
 
 ---
 
@@ -778,26 +1288,101 @@ carga, vacío y error, y el comportamiento de Android e iOS.
 
 | Endpoint | Uso en la app |
 |---|---|
-| `POST /auth/login` · `GET /auth/me` · `POST /auth/logout` | Login, restaurar sesión y salir |
+| `POST /auth/login` | Login con usuario, contraseña y datos del celular |
+| `POST /auth/refresh` | Renovar el token al restaurar y al volver del segundo plano |
+| `GET /auth/me` · `POST /auth/logout` | Restaurar sesión, permisos y salir |
 | `GET /mis-asistencias` | Inicio (últimos 14 días) y Asistencias (mes elegido: el actual y los 11 anteriores) |
-| `GET /mis-asistencias/marcaciones` | Marcaciones de hoy y pestaña "Marcaciones" (paginada) |
+| `GET /mis-asistencias/marcaciones` | Registros de hoy (`limit=100` y páginas adicionales) y pestaña "Marcaciones" (30 por página) |
 | `GET /vacaciones/mi-cuenta` | Saldo, periodos y movimientos |
 | `GET /vacaciones/mis-solicitudes` | Lista y detalle de solicitudes |
 | `POST /vacaciones/solicitudes` | Solicitar |
 | `PATCH /vacaciones/mis-solicitudes/:id` | Editar una pendiente |
 | `POST …/:id/anular` · `POST …/:id/reprogramar` | Anular / reprogramar |
+| `GET /movil/marcacion/contexto` | Marcar: si está habilitada, geocercas, biometría, horario, última marca y hora del servidor |
+| `POST /movil/marcacion/desafio` | Desafío de un solo uso para cada envío |
+| `POST /movil/marcaciones` | Registrar la marca firmada |
+
+El contrato nuevo es una adición al original: lo que no menciona sigue vigente.
 
 - **Cliente:** todas las peticiones pasan por
   [`ApiClient`](lib/core/network/api_client.dart), que añade el token Bearer y
   convierte las respuestas de error en `ApiException`.
 - **Sesión:** el `accessToken` se guarda en Keychain/Keystore
-  (`flutter_secure_storage`). Al abrir la app se valida con `/auth/me`.
-- **401:** cierra la sesión **solo si el token usado sigue siendo el vigente**
-  ([`network_providers.dart`](lib/core/network/network_providers.dart)); un
-  401 tardío de una sesión anterior no afecta a la nueva.
+  (`flutter_secure_storage`) solo a través de `SessionTokenController`. Al abrir la app se
+  restaura, se valida con `/auth/me` y se renueva con `/auth/refresh`
+  (ver [Estado con Riverpod](#62-estado-con-riverpod)).
+- **Cuerpo del login.** Solo los campos del contrato: `username`, `password`,
+  `installationId`, `plataforma` (`android`/`ios`), `appVersion`
+  (`AppInfo.version`, p. ej. `1.0.7`), `clavePublica`, y si existen
+  `nombre`, `fabricante`, `modelo` y `sistemaVersion`. En iOS además
+  `atestacionIntegridad`. El contrato la marca obligatoria en iOS; si App
+  Attest no está disponible la app la omite y decide el servidor: si la admite,
+  se entra y las marcas quedan `PENDIENTE`; si responde 400, se explica que no
+  aceptó los datos del celular (falta que ManPower lo confirme). `fid` (push) no se envía. Los datos
+  salen de [`LocalEquipoRepository`](lib/features/auth/data/local_equipo_repository.dart).
+- **Respuestas del login:**
+
+  | Respuesta | Qué se ve |
+  |---|---|
+  | 403 `EQUIPO_PENDIENTE` | «Tu celular está pendiente», con «Ya me aprobaron, entrar» y «Cambiar de usuario» |
+  | 403 / 401 `EQUIPO_BLOQUEADO` | «Celular no habilitado» |
+  | 401 / 400 | Mensaje del servidor en el formulario |
+  | 400 con `fieldErrors` de un dato del celular | «El servidor no aceptó los datos de este celular…» |
+  | 429 | Mensaje con la espera de `Retry-After` o, si no llega, los 5 minutos del contrato |
+  | Sin red, 5xx, 200 mal formado | Error recuperable |
+  | Identidad del celular no disponible | Mensaje con la salida (reintentar, reinstalar o avisar a RRHH) |
+
+  Un usuario con `empleadoId: null` entra y ve el aviso de contactar a RRHH.
+  Una sesión guardada sin celular (versión anterior) termina en el primer
+  refresh con `EQUIPO_REQUERIDO` y pide entrar de nuevo.
+- **Petición pública y autenticada:** `ApiClient` distingue ambas.
+  - *Pública* (`auth: false`: login, refresh y logout): no
+    espera renovaciones, no comprueba la sesión y su error nunca expulsa una
+    sesión (un 401 de login es "credenciales incorrectas"). Sin más, no envía
+    `Authorization`; refresh y logout pasan el token explícito con
+    `post(…, auth: false, bearer: token)` para no esperar su propia
+    renovación (bloqueo circular).
+  - *Autenticada* (por defecto): espera la renovación en curso
+    (`SessionTokenController.renovacionEnCurso`), comprueba que la sesión de
+    origen siga siendo la misma antes y después de esperar y, si cambió, lanza
+    `SessionChangedException` y descarta la respuesta, **también si fue un
+    error** (un 401 o 403 tardío de la sesión anterior no llega a la pantalla
+    de la nueva). Todo error de una petición autenticada se entrega a
+    `onAuthError(error, tokenUsado:)` **solo si el token usado sigue siendo el
+    vigente**.
+  - *401 durante una renovación:* si llega mientras se renueva el token, se
+    espera a que termine; si dentro de la misma sesión el token cambió, la
+    petición se repite una sola vez con el nuevo (un 401 no ejecutó nada) y
+    el token viejo nunca expulsa a la sesión. Si el reintento también da 401,
+    se aplica la política normal.
+- **Política de sesión:** `core/network` solo ofrece el gancho
+  (`authErrorHandlerProvider`; por defecto un 401 autenticado cierra la sesión
+  del token usado). `app/` lo sustituye por el manejador de Auth, que aplica
+  [`PoliticaSesion`](lib/features/auth/domain/politica_sesion.dart) (dominio
+  puro). Solo estos casos finalizan la sesión, y guardan el
+  `MotivoCierreSesion` que la pantalla de login muestra (se borra al volver a
+  entrar):
+
+  | HTTP | Código | Efecto |
+  |---|---|---|
+  | 401 | (petición autenticada con el token vigente) | Finaliza (`sesionVencida`) |
+  | 401 | `EQUIPO_BLOQUEADO` | Finaliza y explica el bloqueo |
+  | 403 | `EQUIPO_REQUERIDO` | Finaliza y pide un nuevo login con el celular |
+  | 409 | `EQUIPO_NO_COINCIDE` | Finaliza |
+
+  No cierran la sesión: 403 de permiso insuficiente, `EMPLEADO_NO_VINCULADO`,
+  `FIRMA_INVALIDA`, `MARCACION_DESHABILITADA`, 409 de vacaciones o
+  `NONCE_USADO_O_VENCIDO`, 429, 5xx y cualquier código desconocido: no hay
+  comodín `EQUIPO_*`. Un 401 tardío de un token ya sustituido tampoco.
+- **Hora del servidor:** `ApiClient` entrega a `onServerDate` una
+  `ServerDateSample` (`serverUtc` de la cabecera `Date`, `sentAt`,
+  `receivedAt` y `latency` medida con cronómetro) por cada respuesta, incluso
+  de error. Una cabecera ausente o inválida se ignora sin afectar la petición.
+  El reloj que usa la muestra se conecta en `serverDateHandlerProvider`.
 - **Aislamiento por cuenta:** cada inicio de sesión tiene un número
-  (`sesionIdProvider`). Los datos privados lo observan, así que al entrar otra
-  sesión se descartan su caché y sus respuestas pendientes. Lo que se guarda
+  (`sesionIdProvider`). Los datos privados lo observan, así que al salir,
+  expirar o entrar otra sesión se descartan su caché y sus respuestas
+  pendientes. Lo que se guarda
   en el teléfono va con el id de la cuenta en la clave.
 - **Permisos de vacaciones** (`PermisoVacaciones`):
   `vacaciones.personales.ver`, `.crear`, `.editar`, `.anular` y `.programar`.
@@ -805,14 +1390,28 @@ carga, vacío y error, y el comportamiento de Android e iOS.
   sin poder consultar). Los botones de solicitar, editar, reprogramar y anular
   solo aparecen con su permiso y si la vacación no ha iniciado. El servidor
   tiene la última palabra.
-- **Errores:** los mensajes de la API (`message`, `fieldErrors`) se muestran
-  tal cual; 429 y 5xx tienen mensajes propios. Los reintentos siguen la
+- **Usuario:** `Usuario.fromRespuesta` acepta `user`, `usuario` o el objeto
+  directo (`/auth/me`). El estado se compara normalizado (`activo` ≡
+  `ACTIVO`) y un valor desconocido se conserva en `estado`. `equipoMovilId`
+  es opcional y un usuario sin `empleadoId` es válido (`tieneEmpleado`).
+- **Errores:** `ApiException` conserva `statusCode` (siempre el HTTP real),
+  `message` (un arreglo se une con saltos de línea), `fieldErrors`,
+  `retryAfter` (cabecera `Retry-After` en segundos o fecha HTTP) y `code`, el
+  código de negocio del cuerpo (`EQUIPO_PENDIENTE`, `NONCE_USADO_O_VENCIDO`,
+  `MARCA_MUY_SEGUIDA`...; `null` en los errores estándar). Un código
+  desconocido se conserva y cada módulo decide cómo tratarlo; no se comparan
+  prefijos. Los mensajes de la API (`message`, `fieldErrors`) se muestran
+  tal cual; 429 y 5xx tienen mensajes propios y un cuerpo que no sea JSON o un
+  5xx nunca muestran detalles internos. Nunca se registran tokens,
+  contraseñas ni firmas (`ApiRequest.toString` solo incluye método y ruta). Los reintentos siguen la
   [política de reintentos](#63-reintentos). Un error de red nunca se muestra
   como lista vacía o saldo cero.
 - **Zona horaria:** todo se muestra en `America/La_Paz` (`BusinessClock`).
+  Cada cabecera `Date` válida alimenta el reloj sincronizado (ver
+  [Fechas y horas](#65-fechas-y-horas)).
 - **Pruebas:** [`test/support/fake_api_backend.dart`](test/support/fake_api_backend.dart)
-  implementa el mismo contrato en memoria. Solo lo usan las pruebas; la app
-  siempre llama a la API real.
+  implementa el contrato en memoria (ver [Backend falso](#131-backend-falso)).
+  Solo lo usan las pruebas; la app siempre llama a la API real.
 
 ---
 
@@ -832,6 +1431,42 @@ La app avisa por dos canales que comparten la misma idea de "evento":
   - *Entrada*: 5 min antes del primer tramo del horario
     (`avisoEntradaAntes`).
   - *Almuerzo*: al inicio de la pausa entre tramos.
+  - Se programan con la hora **oficial** (Bolivia, según el servidor) y se
+    compensa el desfase del teléfono: `instanteProgramado = instanteObjetivo −
+    anticipación − (horaServidor − horaTelefono)`
+    ([`momentoSemanal`](lib/core/notifications/programador_recordatorios.dart)
+    trabaja en minutos de la semana, por lo que la entrada del lunes 00:03 con
+    5 min de anticipación queda el domingo 23:58). Solo se reprograman cuando
+    el desfase cambia al menos 1 min (`clockOffsetProvider`), o cambian las
+    preferencias, el horario, el permiso de alarmas exactas o la cuenta.
+  - Todo pasa por
+    [`ProgramadorRecordatorios`](lib/core/notifications/programador_recordatorios.dart),
+    que serializa programar y cancelar: no duplica avisos (ids estables) y
+    cerrar sesión descarta cualquier programación en curso.
+- **Pulsar un recordatorio** de entrada o de almuerzo (los dos piden marcar)
+  abre Marcar sobre Inicio; «atrás» vuelve a Inicio y, si ya estaba abierta, no
+  se apila otra. No hay recordatorio de salida, y los avisos de vacaciones y de
+  versión nueva solo abren la app. `LocalNotifications` entrega la carga
+  pulsada como texto opaco (`pulsaciones`), sin conocer rutas; la interpreta
+  [`notification_navigation.dart`](lib/app/notifications/notification_navigation.dart):
+
+  | Al pulsar… | Qué pasa |
+  |---|---|
+  | App abierta o en segundo plano, con sesión | Abre Marcar |
+  | App cerrada | Conserva el destino mientras se restaura la sesión y lo abre al terminar (también tras «Reintentar» sin red) |
+  | Sesión vencida, equipo bloqueado o en el login | Se descarta: no se abre al volver a entrar |
+  | Recordatorio de otra cuenta | No abre nada de esa cuenta |
+  | Cuenta sin empleado vinculado | Se queda donde está, con su aviso |
+
+  La carga ([`CargaRecordatorio`](lib/features/perfil/domain/carga_recordatorio.dart))
+  solo lleva el id de la cuenta. Pulsar nunca registra una marca.
+  Cada pulsación se atiende una vez: si Android destruye la pantalla y la
+  recrea, vuelve a entregar el mismo intent y `MainActivity.onCreate` lo
+  neutraliza.
+- **Cierre de sesión:** los recordatorios se cancelan al salir y al expirar la
+  sesión, también si se descubre al abrir la app. Sin conexión se conservan.
+  Cada vez que se abre la app con sesión se reprograman todos con los mismos
+  ids, así los de una versión anterior reciben su carga.
 - **Estado de vacaciones:** al abrir la app o volver a ella se recargan las
   solicitudes y se avisa si alguna cambió de estado (por ejemplo, PENDIENTE →
   APROBADA). **No hay push:** si la app no se abre, este aviso no llega.
@@ -1081,12 +1716,24 @@ Antes de agregar una pestaña:
 
 **Notificación:** reserva su id en `ids_notificaciones.dart`, prográmala desde
 un coordinador (`*_sync.dart` o `app/`) y documenta su permiso si lo necesita.
+Si al pulsarla debe abrir algo, ponle una carga con la cuenta y decide el
+destino en `app/notifications/`.
 
 ### 12.7. Agregar una dependencia externa
 
 Justifica qué resuelve, revisa su licencia y su mantenimiento, comprueba que
 no choca con las versiones actuales y documéntala aquí si cambia la forma de
 trabajar.
+
+### 12.8. Agregar una capacidad de la plataforma
+
+1. Contrato en `domain/` del módulo (`servicios_<x>.dart`) e implementación en
+   su `data/`; si es genérica, en `core/platform/`.
+2. Canal propio o plugin justificado ([12.7](#127-agregar-una-dependencia-externa)),
+   en Android **y** iOS, con sus permisos declarados.
+3. Los fallos llegan como errores tipados; la View no conoce el canal.
+4. Un doble en las pruebas; lo que solo se puede comprobar en un teléfono va a
+   [Validaciones externas pendientes](#134-validaciones-externas-pendientes).
 
 ---
 
@@ -1112,7 +1759,7 @@ flutter test packages/native_glass_navbar/test
 | Repositorios y stores | Peticiones, JSON, persistencia y migraciones | `test/features/` |
 | ViewModels | Estados, acciones, errores, cambio de sesión, respuestas tardías, con `ProviderContainer` y overrides | `test/features/` |
 | Widgets | Interacción, formularios, estados visuales | `test/features/`, `test/app_flow_test.dart` |
-| Composición en `app/` | Que `app/` conecte lo que `shared/` declara (encabezado, refresco global) | [`test/app/`](test/app/) |
+| Composición en `app/` | Que `app/` conecte lo que `shared/` declara (encabezado, refresco global), notificaciones y escenarios de punta a punta | [`test/app/`](test/app/) |
 | Arquitectura | Reglas de dependencias, ciclos entre carpetas, nombres, excepciones y `retry` en las pruebas (ver [niveles](#52-niveles-de-las-reglas)) | [`test/arquitectura_test.dart`](test/arquitectura_test.dart) |
 | Rendimiento | Tiempos de cuadro en un dispositivo real | [`integration_test/rendimiento_test.dart`](integration_test/rendimiento_test.dart) |
 
@@ -1122,18 +1769,123 @@ flutter test packages/native_glass_navbar/test
   normalmente `reintentoLectura`, para probar con la misma política que la app
   (ver [Reintentos](#63-reintentos)).
 
-**Rendimiento** (dispositivo real, modo profile, con la sesión ya guardada en
-el teléfono). Escribe los tiempos en `build/rendimiento.json`:
+### 13.1. Backend falso
+
+No hay servidor de pruebas: el contrato de ManPower se simula en
+[`test/support/`](test/support/). Nada de esto entra en la app.
+
+| Pieza | Qué simula |
+|---|---|
+| [`fake_api_backend.dart`](test/support/fake_api_backend.dart) | Transporte en memoria con los endpoints de los dos contratos. Rechaza campos desconocidos (400) y añade la cabecera `Date` con la hora del servidor falso |
+| [`fake_server_clock.dart`](test/support/fake_server_clock.dart) | Reloj **propio** del servidor, independiente de `BusinessClock`: solo avanza cuando la prueba lo pide. Permite probar un teléfono desfasado |
+| [`reloj_negocio.dart`](test/support/reloj_negocio.dart) | `RelojDePrueba`: el reloj del **teléfono** (pared y monotónico por separado) para probar suspensiones, cambios manuales de hora y cambios de día; `instalar()` lo conecta a `BusinessClock` y lo restaura al terminar |
+| [`fake_equipo.dart`](test/support/fake_equipo.dart) | Celular de pruebas ya aprobado, para las pruebas que solo necesitan una sesión |
+| [`fake_auth.dart`](test/support/fake_auth.dart) | Sesiones con tokens distintos, refresh que invalida el token anterior, equipos pendientes, aprobados y bloqueados (un celular aprobado por persona), límite de intentos de login y permisos modificables. En iOS exige `atestacionIntegridad` hasta que ese celular envió una; `aceptaIosSinAtestacion` ensaya un servidor que no la exige |
+| [`fake_marcacion.dart`](test/support/fake_marcacion.dart) | Contexto, desafío de un solo uso con vencimiento, geocercas configurables (distancia real y motivos del contrato), firma en base64 (`firmaValida` permite comprobar qué se firmó; la criptografía no se verifica), `MARCA_MUY_SEGUIDA`, aprobación posterior por RRHH (`resolver`) y `sembrar()` para preparar historiales largos o estados concretos |
+| `vigenciaMarcacionMovil` (en `FakeApiBackend`) | Fecha desde la que las marcas del celular `VALIDA` o `APROBADA` entran en `detalleTramos` con `entradaFuente`/`salidaFuente: 'MOVIL'`; antes solo aparecen en el historial. Las repetidas en 15 minutos cuentan como una. `PENDIENTE` no cuenta hasta `resolver('APROBADA')` y `RECHAZADA` nunca. `dispositivoVinculado: false` simula un empleado sin reloj |
+| `interceptarSiguiente(método, ruta, …)` | Corta una petición **antes** o **después** de guardarla, o retiene su respuesta: escrituras inciertas y respuestas tardías |
+| [`contrato/`](test/support/contrato/) | Ejemplos JSON de los dos contratos, con datos ficticios. [`contrato_test.dart`](test/support/contrato_test.dart) comprueba que los modelos los leen y que el inventario de endpoints sigue completo |
+
+Al agregar un endpoint, se agrega a la vez su ruta aquí, su ejemplo en
+`contrato/` y su fila en el inventario de `contrato_test.dart`.
+
+### 13.2. Rendimiento
+
+En un dispositivo real, modo profile, con la sesión ya guardada en el
+teléfono. Escribe los tiempos en `build/rendimiento.json`:
 
 ```powershell
 flutter drive --profile --no-dds --keep-app-running --driver=test_driver/rendimiento_driver.dart --target=integration_test/rendimiento_test.dart --dart-define-from-file=.env -d ID_DEL_DISPOSITIVO
 ```
+
+### 13.3. Escenarios del contrato y regresión
+
+Rutas relativas a `test/`. La pantalla no deja enviar una marca lejos de la
+sucursal; el rechazo del escenario 6 se prueba cambiando la geocerca entre la
+consulta y el envío. Las reglas del propio backend falso están en
+`support/fake_marcacion_test.dart`.
+
+| Nº | Escenario → resultado | Prueba |
+|---:|---|---|
+| 1 | Primer login de un celular nuevo → equipo pendiente | `features/auth/login_movil_test.dart` |
+| 2 | Login tras la aprobación → sesión iniciada | `features/auth/login_pantallas_test.dart` |
+| 3 | Marca correcta → `VALIDA` | `features/marcacion_movil/presentation/marcacion_flujo_test.dart` |
+| 4 | Integridad no disponible → `PENDIENTE` | `app/escenarios_marcacion_test.dart` |
+| 5 | Precisión insuficiente → `PENDIENTE` | `app/escenarios_marcacion_test.dart` |
+| 6 | Fuera del radio → `RECHAZADA` | `app/escenarios_marcacion_test.dart` |
+| 7 | Ubicación simulada → `RECHAZADA` | `app/escenarios_marcacion_test.dart` |
+| 8 | Integridad fallida → `RECHAZADA` | `app/escenarios_marcacion_test.dart` |
+| 9 | Teléfono adelantado diez minutos → revisión por desfase | `app/escenarios_marcacion_test.dart` |
+| 10 | Dos marcas seguidas → `429 MARCA_MUY_SEGUIDA` | `app/escenarios_marcacion_test.dart` |
+| 11 | Desafío vencido → otro desafío y un reintento | `features/marcacion_movil/registrar_marcacion_test.dart` |
+| 12 | Teléfono en español → punto decimal | `features/marcacion_movil/serializacion_test.dart` |
+| 13 | Equipo bloqueado durante la sesión → se cierra | `features/auth/login_pantallas_test.dart` |
+| 14 | Marcación deshabilitada → botón desactivado | `features/marcacion_movil/presentation/marcacion_page_test.dart` |
+| 15 | Segundo empleado en el mismo celular → pendiente | `features/auth/login_movil_test.dart` |
+| 16 | Marca aprobada por RRHH → historial y jornada | `features/asistencias/asistencias_mixtas_test.dart` |
+| 17 | Salir y volver a entrar → misma identidad | `features/auth/login_movil_test.dart` |
+
+| Concurrencia | Prueba |
+|---|---|
+| Doble pulsación · cerrar la pantalla durante el envío | `features/marcacion_movil/presentation/marcacion_view_model_test.dart` |
+| Cerrar la app durante el envío (no se repite) | `app/escenarios_marcacion_test.dart` |
+| Otro usuario mientras se obtiene la ubicación o se firma | `features/marcacion_movil/presentation/marcacion_view_model_test.dart`, `features/marcacion_movil/registrar_marcacion_test.dart` |
+| Una noche suspendida con Marcar abierta | `app/escenarios_marcacion_test.dart` |
+| Renovación durante una marcación | `app/escenarios_marcacion_test.dart` |
+| Dos renovaciones a la vez · salir durante una renovación | `features/auth/sesion_logica_test.dart`, `features/auth/login_movil_test.dart` |
+| Login nuevo mientras se borra el token · respuesta tardía de otra sesión | `features/auth/sesion_logica_test.dart`, `core/network/api_client_test.dart` |
+| Cambio de día y comprobación | `features/marcacion_movil/comprobar_marcacion_test.dart` |
+| Permisos retirados con un formulario abierto | `features/auth/login_pantallas_test.dart` |
+
+| Vacaciones | Prueba |
+|---|---|
+| Cuenta inexistente · saldo cero · saldo negativo | `features/vacaciones/regresion_vacaciones_test.dart` |
+| Medios días | `features/vacaciones/borrador_solicitud_test.dart` |
+| Fechas discontinuas · editar solo el motivo · perder la respuesta · crear sin permiso de ver | `features/vacaciones/solicitud_form_test.dart` |
+| Editar quitando el motivo · anular pendiente y aprobada · reprogramación vinculada | `features/vacaciones/regresion_vacaciones_test.dart` |
+| Cruce de medianoche | `features/vacaciones/medianoche_test.dart` |
+| Renovación con el formulario abierto | `features/auth/login_pantallas_test.dart` |
+
+| Recursos, navegación y accesibilidad | Prueba |
+|---|---|
+| Entrar y salir de Marcar; el GPS y sus temporizadores se apagan | `features/marcacion_movil/presentation/marcacion_view_model_test.dart`, `…/marcacion_page_test.dart` |
+| En reposo: sin consultas repetidas ni cambios globales por segundo | `app/escenarios_marcacion_test.dart` |
+| Jornada de Inicio: cuenta por minuto y consulta una vez cada dato | `features/asistencias/marca_fila_test.dart`, `features/asistencias/asistencias_mixtas_test.dart` |
+| Abrir Marcar desde un recordatorio | `app/notificaciones_navegacion_test.dart` |
+| Pestañas en claro y oscuro, texto ampliado y nombres para el lector de pantalla | `app/regresion_navegacion_test.dart` |
+
+La fluidez y el consumo real del reloj y del GPS solo se miden en un teléfono
+(ver [Rendimiento](#132-rendimiento)).
+
+### 13.4. Validaciones externas pendientes
+
+Lista única de lo que las pruebas automáticas no pueden confirmar.
+
+| Pendiente | Quién |
+|---|---|
+| Número de proyecto de Google Cloud (Play Console + Play Integrity API) → `GOOGLE_CLOUD_PROJECT_NUMBER` | Quien administra Google Play |
+| App ID de Android/iOS que ManPower validará (`com.kais.man_power_app` / `com.kais.manPowerApp`) | ManPower |
+| Team ID de Apple y entitlement `com.apple.developer.devicecheck.appattest-environment` (`development` / `production`) en el perfil y en `Runner.entitlements`; **no se agregó** para no romper la firma de Codemagic | Quien administra la cuenta de Apple |
+| Si el login de iOS admite omitir `atestacionIntegridad` cuando App Attest no está disponible, y con qué código responde si no | ManPower |
+| Aceptación real de la firma, del token de Play Integrity y de la atestación/aserción de App Attest por ManPower | ManPower (servidor de pruebas) |
+| Apple recomienda una llave de App Attest por cuenta y desafío del servidor; el contrato pide una por instalación (celulares compartidos) | ManPower |
+| Cómo registrar una llave nueva de App Attest en un celular ya validado (llave perdida sin reinstalar) | ManPower |
+| Compilar y probar los `.swift` en un iPhone real (Secure Enclave y App Attest no existen en el simulador) | Mac / Codemagic |
+| Aprobación efectiva de un celular por RRHH | ManPower |
+| Configuración real de las geocercas y fecha de vigencia de las marcas móviles | ManPower / RRHH |
+| Ubicación, huella o rostro y firma en teléfonos reales | Quien pruebe en dispositivo |
+| La identidad del celular sobrevive a actualizar la app (y en iOS, qué pasa al reinstalar) | Quien pruebe en dispositivo |
+| Pulsar un recordatorio con la app abierta, en segundo plano y cerrada, en Android e iOS | Quien pruebe en dispositivo (iOS: Mac / Codemagic) |
+| Fluidez, batería y consumo del GPS (`flutter drive`, 13.2) | Quien pruebe en dispositivo |
 
 ---
 
 ## 14. Compilación y distribución
 
 ### 14.1. Android
+
+> La integración del contrato nuevo tiene **propuesta la versión `2.0.0+9`,
+> pendiente de decisión**: `pubspec.yaml` no se cambió.
 
 1. Sube la versión en `pubspec.yaml` (por ejemplo `1.0.8+9`). El build
    siempre debe crecer y ser menor que 1000. Perfil la muestra leyendo `version`.
@@ -1202,6 +1954,8 @@ La pantalla de arranque nativa de iOS se explica en
 | Endpoint, permiso o manejo de errores | Este README (sección 9) |
 | Variable de entorno, dependencia relevante | Este README (secciones 2 y 6.6) |
 | Aviso, notificación o id nuevo | Este README (sección 10) |
+| Canal nativo o permiso nuevo | Este README (secciones 8.3 y 12.8) |
+| Escenario nuevo del contrato o validación externa resuelta | Este README (secciones 13.3 y 13.4) |
 | Pruebas, compilación o publicación | Este README (secciones 13 y 14) |
 | Se corrige algo de la deuda o un problema conocido | Este README (sección 5.3) |
 | Cambio en el Swift de la barra o en la conversión de índices | [`README_KAIS.md`](packages/native_glass_navbar/README_KAIS.md) |

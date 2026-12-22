@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -8,8 +10,8 @@ import 'package:man_power_app/core/network/api_exception.dart';
 import 'package:man_power_app/core/notifications/local_notifications.dart';
 import 'package:man_power_app/core/theme/app_theme.dart';
 import 'package:man_power_app/core/utils/business_clock.dart';
-import 'package:man_power_app/features/auth/domain/usuario.dart';
-import 'package:man_power_app/features/auth/presentation/auth_view_model.dart';
+import 'package:man_power_app/features/auth/public/domain.dart';
+import 'package:man_power_app/features/auth/public/providers.dart';
 import 'package:man_power_app/features/vacaciones/data/api_vacaciones_repository.dart';
 import 'package:man_power_app/features/vacaciones/domain/vacaciones.dart';
 import 'package:man_power_app/features/vacaciones/domain/vacaciones_repository.dart';
@@ -22,31 +24,29 @@ import '../../support/fake_api_backend.dart';
 /// Repositorio sobre el backend falso que registra las escrituras y puede
 /// simular que se pierde la respuesta.
 class _Repo implements VacacionesRepository {
-  _Repo()
-    : _real = ApiVacacionesRepository(
-        ApiClient(
-          transport: FakeApiBackend(latency: Duration.zero),
-          token: () => 'mock-access-token',
-        ),
-      );
+  _Repo() {
+    final token = backend.auth.iniciarPrueba();
+    _real = ApiVacacionesRepository(
+      ApiClient(transport: backend, token: () => token),
+    );
+  }
 
-  final VacacionesRepository _real;
+  final backend = FakeApiBackend(latency: Duration.zero);
+  late final VacacionesRepository _real;
   int lecturas = 0;
   List<DiaSolicitud>? enviados;
 
-  /// La escritura se guarda pero la respuesta no llega.
-  bool perderRespuesta = false;
-
-  /// La escritura no llega al servidor.
-  bool sinConexion = false;
-
-  Future<SolicitudVacaciones> _escribir(
-    Future<SolicitudVacaciones> Function() accion,
-  ) async {
-    if (sinConexion) throw const NetworkException();
-    final r = await accion();
-    if (perderRespuesta) throw const NetworkException();
-    return r;
+  void cortarEnvio({int? editarId, required bool guardar}) {
+    backend.interceptarSiguiente(
+      editarId == null ? 'POST' : 'PATCH',
+      editarId == null
+          ? '/vacaciones/solicitudes'
+          : '/vacaciones/mis-solicitudes/$editarId',
+      (procesar) {
+        if (guardar) expect(procesar().isSuccess, isTrue);
+        throw TimeoutException('Se interrumpió el envío');
+      },
+    );
   }
 
   @override
@@ -67,9 +67,7 @@ class _Repo implements VacacionesRepository {
     String? motivo,
   }) {
     enviados = dias;
-    return _escribir(
-      () => _real.solicitarVacaciones(dias: dias, motivo: motivo),
-    );
+    return _real.solicitarVacaciones(dias: dias, motivo: motivo);
   }
 
   @override
@@ -79,9 +77,7 @@ class _Repo implements VacacionesRepository {
     String? motivo,
   }) {
     enviados = dias;
-    return _escribir(
-      () => _real.editarSolicitud(id, dias: dias, motivo: motivo),
-    );
+    return _real.editarSolicitud(id, dias: dias, motivo: motivo);
   }
 
   @override
@@ -170,10 +166,6 @@ Future<void> _tocar(WidgetTester tester, String texto) async {
 }
 
 void main() {
-  // El backend falso crea sus datos según la fecha de hoy: se fija antes de
-  // preparar solicitudes para que las pruebas no dependan del día real.
-  setUp(() => BusinessClock.nowUtc = () => DateTime.utc(2026, 12, 8, 15));
-
   testWidgets('editar solo el motivo conserva los días exactos', (
     tester,
   ) async {
@@ -216,7 +208,7 @@ void main() {
     ) async {
       final repo = _Repo();
       final original = await tester.runAsync(() => repo.sembrar(dias));
-      repo.sinConexion = true;
+      repo.cortarEnvio(editarId: original!.id, guardar: false);
       await _abrir(
         tester,
         repo,
@@ -232,7 +224,7 @@ void main() {
     testWidgets('si se guardó, se confirma', (tester) async {
       final repo = _Repo();
       final original = await tester.runAsync(() => repo.sembrar(dias));
-      repo.perderRespuesta = true;
+      repo.cortarEnvio(editarId: original!.id, guardar: true);
       await _abrir(
         tester,
         repo,
@@ -281,7 +273,7 @@ void main() {
   testWidgets('timeout con la solicitud guardada: se confirma con el folio', (
     tester,
   ) async {
-    final repo = _Repo()..perderRespuesta = true;
+    final repo = _Repo()..cortarEnvio(guardar: true);
     await _abrir(tester, repo);
     await _tocar(tester, 'Enviar solicitud de vacaciones');
     expect(find.textContaining('Solicitud creada'), findsOneWidget);
@@ -292,7 +284,7 @@ void main() {
   testWidgets('timeout sin guardar: queda por confirmar y no reenvía solo', (
     tester,
   ) async {
-    final repo = _Repo()..sinConexion = true;
+    final repo = _Repo()..cortarEnvio(guardar: false);
     await _abrir(tester, repo);
     await _tocar(tester, 'Enviar solicitud de vacaciones');
     expect(find.textContaining('Todavía no aparece'), findsOneWidget);

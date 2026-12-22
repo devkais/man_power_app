@@ -2,8 +2,9 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/network/network_providers.dart';
-import '../../auth/domain/usuario.dart';
-import '../../auth/presentation/auth_view_model.dart';
+import '../../../core/utils/business_day.dart';
+import '../../auth/public/domain.dart';
+import '../../auth/public/providers.dart';
 import '../domain/vacaciones.dart';
 import '../domain/vacaciones_repository.dart';
 import 'vacaciones_providers.dart';
@@ -122,6 +123,22 @@ class VacacionesViewModel extends AsyncNotifier<VacacionesState> {
     required List<DiaSolicitud> dias,
     String? motivo,
   }) => _aplicar(() => _repo.editarSolicitud(id, dias: dias, motivo: motivo));
+
+  /// Revalida con el día y el estado de ahora (la hoja pudo quedar abierta
+  /// a medianoche o la solicitud cambiar): `null` si todavía se puede anular;
+  /// si no, el mensaje para el empleado.
+  String? motivoNoAnulable(SolicitudVacaciones original) {
+    ref.read(businessDayProvider.notifier).check();
+    final hoy = ref.read(businessDayProvider);
+    final actual = state.value?.porId(original.id) ?? original;
+    if (!actual.noIniciada(hoy)) {
+      return 'Estas vacaciones ya empezaron: ya no se pueden anular.';
+    }
+    if (!actual.puedeAnularse(hoy)) {
+      return 'Esta solicitud cambió y ya no se puede anular.';
+    }
+    return null;
+  }
 
   Future<SolicitudVacaciones> anularSolicitud(
     int id, {

@@ -1,0 +1,52 @@
+{
+  "accessToken": "token-ficticio",
+  "user": {
+    "id": 42,
+    "nombre": "Luz",
+    "apellido": "Ejemplo",
+    "username": "lejemplo",
+    "email": null,
+    "rol": "USUARIO",
+    "estado": "ACTIVO",
+    "empleadoId": 118,
+    "roles": [
+      {
+        "id": 5,
+        "nombre": "Empleado"
+      }
+    ],
+    "permisos": [
+      "vacaciones.personales.ver",
+      "vacaciones.personales.crear",
+      "vacaciones.personales.editar",
+      "vacaciones.personales.anular",
+      "vacaciones.personales.programar"
+    ],
+    "equipoMovilId": 7
+  },
+  "usuario": {
+    "id": 42,
+    "nombre": "Luz",
+    "apellido": "Ejemplo",
+    "username": "lejemplo",
+    "email": null,
+    "rol": "USUARIO",
+    "estado": "ACTIVO",
+    "empleadoId": 118,
+    "roles": [
+      {
+        "id": 5,
+        "nombre": "Empleado"
+      }
+    ],
+    "permisos": [
+      "vacaciones.personales.ver",
+      "vacaciones.personales.crear",
+      "vacaciones.personales.editar",
+      "vacaciones.personales.anular",
+      "vacaciones.personales.programar"
+    ],
+    "equipoMovilId": 7
+  },
+  "message": "Sesión iniciada"
+}

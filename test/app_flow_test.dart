@@ -15,6 +15,7 @@ import 'package:man_power_app/core/utils/business_clock.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'support/fake_api_backend.dart';
+import 'support/fake_equipo.dart';
 
 /// Cuenta las peticiones que llegan al backend falso.
 class _Contador implements ApiTransport {
@@ -63,8 +64,9 @@ Future<void> _pumpApp(WidgetTester tester) async {
           info: const AppInfo(version: '1.0.5'),
         ),
         apiTransportProvider.overrideWithValue(
-          _red = _Contador(FakeApiBackend()),
+          _red = _Contador(conEquipoAprobado(FakeApiBackend())),
         ),
+        equipoDePrueba(),
         tokenStorageProvider.overrideWithValue(MemoryTokenStorage()),
         localNotificationsProvider.overrideWithValue(
           const SilentLocalNotifications(),

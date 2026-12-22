@@ -96,7 +96,13 @@ class _SolicitarVacacionesSheetState
     final b = _borrador;
     final rango = await showDateRangePicker(
       context: context,
-      initialDateRange: DateTimeRange(start: b.inicio, end: b.fin),
+      // Si el día cambió y las fechas elegidas quedaron antes del primer día
+      // permitido, el selector se abre en el primero permitido; el borrador
+      // no se toca hasta que el usuario elija.
+      initialDateRange: DateTimeRange(
+        start: b.inicio.isBefore(b.primerDia) ? b.primerDia : b.inicio,
+        end: b.fin.isBefore(b.primerDia) ? b.primerDia : b.fin,
+      ),
       firstDate: b.primerDia,
       lastDate: b.ultimaFecha,
       helpText: 'Primer y último día',
@@ -201,6 +207,14 @@ class _SolicitarVacacionesSheetState
         'No tienes permiso para realizar esta acción.',
       BloqueoSolicitud.sinCuenta =>
         'No tienes una cuenta activa de vacaciones.',
+      BloqueoSolicitud.fechaPasada =>
+        'Las fechas elegidas ya pasaron. Elige nuevas fechas; el resto de '
+            'tu solicitud se conserva.',
+      BloqueoSolicitud.yaIniciada =>
+        'Estas vacaciones ya empezaron: ya no se pueden editar ni '
+            'reprogramar.',
+      BloqueoSolicitud.noDisponible =>
+        'Esta solicitud cambió y ya no admite esta acción.',
       null => null,
     };
     final errorEnvio =

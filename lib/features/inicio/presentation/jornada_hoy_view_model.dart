@@ -6,16 +6,15 @@ import '../../asistencias/public/domain.dart';
 import '../../asistencias/public/providers.dart';
 
 /// Lo que necesita la tarjeta "Hoy" de Inicio, ya combinado: la jornada que
-/// informa la API, las marcaciones crudas del día y la plantilla de tramos
-/// mientras la API no calcula los de hoy.
+/// informa la API, su interpretación en vivo (tramos oficiales o estimación)
+/// y la plantilla de tramos mientras la API no calcula los de hoy.
 @immutable
 class JornadaHoyState {
   const JornadaHoyState({
     required this.hoy,
     required this.dia,
-    required this.marcas,
     required this.plantilla,
-    required this.huecos,
+    required this.vivo,
     required this.errorMarcaciones,
   });
 
@@ -24,14 +23,11 @@ class JornadaHoyState {
   /// `null` si la API todavía no registró la jornada de hoy.
   final DiaAsistencia? dia;
 
-  /// Marcaciones crudas de hoy (la más reciente primero).
-  final List<Marcacion> marcas;
-
   /// Tramos de referencia de días anteriores.
   final List<TramoJornada> plantilla;
 
-  /// Minuto del día de cada marca esperada (`null` = sin marcar).
-  final List<int?> huecos;
+  /// Interpretación de la jornada de hoy; `null` mientras no hay datos.
+  final JornadaEnVivo? vivo;
 
   /// No se pudieron leer las marcaciones y no hay tramos que mostrar.
   final bool errorMarcaciones;
@@ -50,9 +46,17 @@ class JornadaHoyState {
   List<int?> get esperadas =>
       marcasEsperadas(referencia, entradaEsperada: dia?.entradaEsperada);
 
-  EstadoJornadaHoy get estado => EstadoJornadaHoy.de(huecos);
+  /// Minuto del día de cada marca esperada (`null` = sin marcar).
+  List<int?> get huecos => vivo?.marcas ?? const [];
 
-  bool get hayMarcas => huecos.any((m) => m != null);
+  /// Marcas usadas en la estimación (de la más antigua a la más reciente);
+  /// las pendientes y rechazadas no figuran.
+  List<Marcacion> get marcas => vivo?.registros ?? const [];
+
+  /// `null` si todavía no se sabe (cargando o sin información suficiente).
+  EstadoJornadaHoy? get estado => vivo?.estado;
+
+  bool get hayMarcas => vivo?.hayMarcas ?? false;
 }
 
 /// Combina las fuentes de la jornada de hoy. La View solo dibuja y recalcula
@@ -61,22 +65,21 @@ class JornadaHoyViewModel extends Notifier<AsyncValue<JornadaHoyState>> {
   @override
   AsyncValue<JornadaHoyState> build() {
     final jornada = ref.watch(jornadaHoyProvider);
-    final marcaciones = ref.watch(marcacionesHoyProvider);
+    final registros = ref.watch(registrosHoyProvider);
     final plantilla =
         ref.watch(tramosReferenciaProvider).value ?? const <TramoJornada>[];
-    final huecos = ref.watch(marcasHoyProvider) ?? const <int?>[];
+    final vivo = ref.watch(jornadaEnVivoProvider);
     final hoy = ref.watch(businessDayProvider);
     return jornada.whenData(
       (dia) => JornadaHoyState(
         hoy: hoy,
         dia: dia,
-        marcas: marcaciones.value?.data ?? const [],
         plantilla: plantilla,
-        huecos: huecos,
+        vivo: vivo,
         errorMarcaciones:
-            marcaciones.hasError &&
-            !marcaciones.hasValue &&
-            (dia?.tramos.isEmpty ?? true),
+            registros.hasError &&
+            !registros.hasValue &&
+            !JornadaEnVivo.tieneTramosOficiales(dia),
       ),
     );
   }

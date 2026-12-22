@@ -4,10 +4,21 @@
 library;
 
 export '../domain/asistencia.dart'
-    show DiaAsistencia, Marcacion, TramoJornada, pausaEntreTramos;
+    show
+        DiaAsistencia,
+        EstadoMarca,
+        FuenteMarca,
+        Marcacion,
+        PeriodoAsistencia,
+        TramoJornada,
+        pausaEntreTramos,
+        textoMotivoMarca;
+export '../domain/registros_periodo.dart' show RegistrosPeriodo;
 export '../domain/jornada_en_vivo.dart'
     show
         EstadoJornadaHoy,
+        JornadaEnVivo,
+        OrigenJornada,
         horasMinutos,
         marcasEsperadas,
         minutoDeHora,

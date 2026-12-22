@@ -2,7 +2,7 @@ import 'package:flutter_riverpod/misc.dart';
 
 import '../../core/notifications/local_notifications.dart';
 import '../../features/asistencias/public/providers.dart';
-import '../../features/auth/presentation/auth_view_model.dart';
+import '../../features/auth/public/providers.dart';
 import '../../features/avisos/presentation/widgets/campana_avisos.dart';
 import '../../features/vacaciones/public/providers.dart';
 import '../../shared/presentation/empleado_header.dart';

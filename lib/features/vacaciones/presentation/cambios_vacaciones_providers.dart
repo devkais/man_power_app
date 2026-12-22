@@ -3,9 +3,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/network/network_providers.dart';
 import '../../../core/storage/preferences.dart';
 import '../../../core/utils/business_clock.dart';
+import '../../../core/utils/business_day.dart';
 import '../../../core/utils/formatters.dart';
 import '../../../shared/domain/avisos/aviso.dart';
-import '../../auth/presentation/auth_view_model.dart';
+import '../../auth/public/providers.dart';
 import '../data/eventos_vacaciones_store.dart';
 import '../domain/cambios_solicitudes.dart';
 import '../domain/vacaciones.dart';
@@ -70,7 +71,8 @@ class CambiosVacacionesController extends Notifier<List<EventoSolicitud>> {
     int cuenta,
     List<SolicitudVacaciones> lista,
   ) {
-    final ahora = DateTime.now();
+    // Hora de negocio (Bolivia): la misma con que vencen los avisos.
+    final ahora = BusinessClock.now();
     final registro = _store.leer(cuenta);
     final cambios = detectarCambios(
       conocidos: registro.conocidos,
@@ -108,7 +110,7 @@ class CambiosVacacionesController extends Notifier<List<EventoSolicitud>> {
               e,
         ],
       ),
-      ahora: DateTime.now(),
+      ahora: BusinessClock.now(),
     );
     state = guardado.eventos;
   }
@@ -187,7 +189,8 @@ Aviso? avisoInicioVacaciones(SolicitudVacaciones s, DateTime hoy) {
 
 /// Fuente de avisos de Vacaciones para la bandeja y la mascota.
 final avisosVacacionesProvider = Provider.autoDispose<List<Aviso>>((ref) {
-  final hoy = BusinessClock.today();
+  // Se recalcula al cambiar el día de negocio (no por segundo).
+  final hoy = ref.watch(businessDayProvider);
   final solicitudes = switch (ref.watch(vacacionesViewModelProvider)) {
     AsyncData(:final value) when value.visible => value.solicitudes,
     _ => const <SolicitudVacaciones>[],

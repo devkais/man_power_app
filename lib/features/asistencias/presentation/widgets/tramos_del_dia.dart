@@ -6,6 +6,7 @@ import '../../../../core/utils/clock_time.dart';
 import '../../../../core/utils/formatters.dart';
 import '../../domain/asistencia.dart';
 import '../../domain/jornada_en_vivo.dart';
+import 'marca_fila.dart';
 
 export '../../domain/jornada_en_vivo.dart' show TonoMarca;
 
@@ -125,13 +126,16 @@ class MarcasEnPildoras extends StatelessWidget {
     List<DateTime> marcas,
     int esperadas, {
     List<TonoMarca>? tonos,
+    List<FuenteMarca>? fuentes,
   }) {
     final total = marcas.length > esperadas ? marcas.length : esperadas;
     return MarcasEnPildoras(
       pildoras: [
         for (var i = 0; i < total; i++)
           (
-            Icons.fingerprint_rounded,
+            fuentes != null && i < fuentes.length
+                ? iconoFuenteMarca(fuentes[i])
+                : Icons.touch_app_outlined,
             'Marca',
             i < marcas.length ? Fmt.clock(marcas[i]) : '--:--',
             tonos != null && i < tonos.length ? tonos[i] : TonoMarca.pendiente,
@@ -174,18 +178,23 @@ class MarcasEnPildoras extends StatelessWidget {
         ),
         child: Column(
           children: [
-            Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(icono, size: 14, color: acento ?? colors.primary),
-                const SizedBox(width: 2),
-                Text(
-                  etiqueta,
-                  style: context.text.labelSmall?.copyWith(
-                    color: colors.onSurfaceVariant,
+            // En pantallas angostas (4 píldoras por fila) la etiqueta se
+            // reduce en lugar de desbordar.
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(icono, size: 14, color: acento ?? colors.primary),
+                  const SizedBox(width: 2),
+                  Text(
+                    etiqueta,
+                    style: context.text.labelSmall?.copyWith(
+                      color: colors.onSurfaceVariant,
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
             const SizedBox(height: 2),
             Text(

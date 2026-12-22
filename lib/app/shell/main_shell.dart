@@ -10,14 +10,14 @@ import '../../core/theme/tokens/app_spacing.dart';
 import '../../core/theme/transition/theme_transition.dart';
 import '../../core/widgets/widgets.dart';
 import '../../features/actualizacion/presentation/actualizacion_view_model.dart';
-import '../../features/auth/presentation/auth_view_model.dart';
+import '../../features/auth/public/providers.dart';
+import '../../features/auth/public/ui.dart';
 import '../../features/avisos/presentation/avisos_providers.dart';
 import '../../features/avisos/presentation/widgets/mascota_flotante.dart';
 import '../../features/perfil/presentation/recordatorios_sync.dart';
 import '../../features/vacaciones/public/ui.dart';
 import '../../shared/presentation/mascota/mascota_avatar.dart';
 import '../../shared/presentation/mascota/vuelo_mascota.dart';
-import '../../shared/presentation/refrescar.dart';
 import '../avisos/anunciar_actualizacion.dart';
 import '../avisos/anunciar_vacaciones.dart';
 import '../router/app_destinations.dart';
@@ -47,15 +47,15 @@ class _MainShellState extends ConsumerState<MainShell>
   @override
   void initState() {
     super.initState();
-    // Al volver a la app se revisa el día de negocio y se recargan los
-    // datos en uso (así se detectan cambios de estado de las solicitudes
-    // para su aviso).
-    // También se busca una versión nueva (si pasó más de media hora).
+    // Único oyente del ciclo de vida del shell. La renovación de la sesión y
+    // la recarga de datos las decide `renovacionSesionSyncProvider`; al volver
+    // se busca además una versión nueva (si pasó más de media hora).
     _ciclo = AppLifecycleListener(
-      onResume: () {
-        ref.read(refrescarDatosProvider)();
-        ref.read(actualizacionViewModelProvider.notifier).revisar();
-      },
+      onStateChange: (estado) => ref
+          .read(renovacionSesionSyncProvider.notifier)
+          .alCambiarCiclo(estado),
+      onResume: () =>
+          ref.read(actualizacionViewModelProvider.notifier).revisar(),
     );
     // Al entrar a la app siempre se consulta si hay una versión nueva.
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -158,6 +158,8 @@ class _MainShellState extends ConsumerState<MainShell>
 
   @override
   Widget build(BuildContext context) {
+    // Primero: las consultas que empiecen ahora esperan a la renovación.
+    ref.watch(renovacionSesionSyncProvider);
     ref.watch(recordatoriosSyncProvider);
     ref.watch(anunciarVacacionesProvider);
     ref.watch(anunciarActualizacionProvider);
@@ -180,6 +182,9 @@ class _MainShellState extends ConsumerState<MainShell>
     final usuarioId = ref.watch(
       authViewModelProvider.select((s) => s.value?.id),
     );
+    final sinEmpleado = ref.watch(
+      authViewModelProvider.select((s) => s.value?.tieneEmpleado == false),
+    );
     final enPerfil =
         appDestinations[navigationShell.currentIndex].path == AppRoutes.perfil;
     final conTeclado = MediaQuery.viewInsetsOf(context).bottom > 0;
@@ -193,15 +198,30 @@ class _MainShellState extends ConsumerState<MainShell>
       // Con la mascota visible, el contenido reserva su espacio al final.
       body: Builder(
         builder: (context) {
-          if (!mascotaVisible) return navigationShell;
-          final media = MediaQuery.of(context);
-          return MediaQuery(
-            data: media.copyWith(
-              padding: media.padding.copyWith(
-                bottom: media.padding.bottom + _espacioMascota,
+          Widget contenido = navigationShell;
+          if (mascotaVisible) {
+            final media = MediaQuery.of(context);
+            contenido = MediaQuery(
+              data: media.copyWith(
+                padding: media.padding.copyWith(
+                  bottom: media.padding.bottom + _espacioMascota,
+                ),
               ),
-            ),
-            child: navigationShell,
+              child: contenido,
+            );
+          }
+          // Siempre la misma estructura: el aviso no recrea las pestañas.
+          return Column(
+            children: [
+              if (sinEmpleado) const AvisoSinEmpleado(),
+              Expanded(
+                child: MediaQuery.removePadding(
+                  context: context,
+                  removeTop: sinEmpleado,
+                  child: contenido,
+                ),
+              ),
+            ],
           );
         },
       ),

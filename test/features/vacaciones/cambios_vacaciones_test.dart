@@ -8,7 +8,7 @@ import 'package:man_power_app/core/network/network_providers.dart';
 import 'package:man_power_app/core/notifications/local_notifications.dart';
 import 'package:man_power_app/core/storage/token_storage.dart';
 import 'package:man_power_app/core/utils/business_clock.dart';
-import 'package:man_power_app/features/auth/presentation/auth_view_model.dart';
+import 'package:man_power_app/features/auth/public/providers.dart';
 import 'package:man_power_app/features/avisos/presentation/avisos_providers.dart';
 import 'package:man_power_app/features/perfil/presentation/recordatorios_view_model.dart';
 import 'package:man_power_app/features/vacaciones/domain/vacaciones.dart';
@@ -17,10 +17,14 @@ import 'package:man_power_app/features/vacaciones/presentation/vacaciones_view_m
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../support/fake_api_backend.dart';
+import '../../support/fake_equipo.dart';
 
 import 'package:man_power_app/core/utils/clock_time.dart';
 
 class _Notificaciones implements LocalNotifications {
+  @override
+  Stream<String> get pulsaciones => const Stream.empty();
+
   final mostradas = <(String, String, bool)>[];
 
   @override
@@ -36,6 +40,7 @@ class _Notificaciones implements LocalNotifications {
     required ClockTime hora,
     required String titulo,
     required String cuerpo,
+    String? carga,
   }) async {}
   @override
   Future<void> mostrar({
@@ -68,7 +73,8 @@ Future<ProviderContainer> _arrancar(
         prefs: prefs,
         config: const AppConfig(apiBaseUrl: 'https://test.local/api'),
       ),
-      apiTransportProvider.overrideWithValue(backend),
+      apiTransportProvider.overrideWithValue(conEquipoAprobado(backend)),
+      equipoDePrueba(),
       tokenStorageProvider.overrideWithValue(MemoryTokenStorage()),
       localNotificationsProvider.overrideWithValue(notis),
       appEnPantallaProvider.overrideWithValue(() => enPantalla),

@@ -4,8 +4,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/errors/app_exception.dart';
 import '../../../core/network/api_exception.dart';
 import '../../../core/utils/business_clock.dart';
-import '../../auth/domain/usuario.dart';
-import '../../auth/presentation/auth_view_model.dart';
+import '../../../core/utils/business_day.dart';
+import '../../auth/public/domain.dart';
+import '../../auth/public/providers.dart';
 import '../domain/borrador_solicitud.dart';
 import '../domain/vacaciones.dart';
 import 'vacaciones_view_model.dart';
@@ -101,20 +102,54 @@ class SolicitudVacacionesState {
 }
 
 /// Por qué no se puede enviar.
-enum BloqueoSolicitud { sinPermiso, sinCuenta }
+enum BloqueoSolicitud {
+  sinPermiso,
+  sinCuenta,
+
+  /// Con el cambio de día (p. ej. a medianoche), las fechas elegidas ya no se
+  /// pueden pedir. Los días elegidos no se cambian solos.
+  fechaPasada,
+
+  /// La vacación que se edita o reprograma ya empezó.
+  yaIniciada,
+
+  /// La solicitud cambió de estado y ya no admite la operación.
+  noDisponible,
+}
 
 /// Sin el permiso del [modo] no se envía; tampoco sin cuenta activa (solo
-/// se sabe si el usuario puede ver su cuenta).
+/// se sabe si el usuario puede ver su cuenta). Con [borrador] se revalida
+/// además la fecha (el día de negocio avanza solo): fechas ya pasadas, o una
+/// solicitud [original] que, con su estado actual, ya no admite la operación.
 BloqueoSolicitud? bloqueoSolicitud(
   ModoSolicitud modo,
   Usuario usuario,
-  VacacionesState? vacaciones,
-) {
+  VacacionesState? vacaciones, {
+  BorradorSolicitud? borrador,
+  SolicitudVacaciones? original,
+}) {
   if (!usuario.puede(modo.permiso)) return BloqueoSolicitud.sinPermiso;
   if (vacaciones != null && vacaciones.visible && vacaciones.cuenta == null) {
     return BloqueoSolicitud.sinCuenta;
   }
-  return null;
+  if (borrador == null) return null;
+  final hoy = borrador.hoy;
+  if (original != null) {
+    // Estado vigente de la solicitud (puede haber cambiado desde que se abrió).
+    final actual = vacaciones?.porId(original.id) ?? original;
+    if (!actual.noIniciada(hoy)) return BloqueoSolicitud.yaIniciada;
+    final admite = switch (modo) {
+      ModoSolicitud.nueva => true,
+      ModoSolicitud.editar => actual.puedeEditarse(hoy),
+      ModoSolicitud.reprogramar => actual.puedeReprogramarse(hoy),
+    };
+    if (!admite) return BloqueoSolicitud.noDisponible;
+    if (!borrador.conservaDias && borrador.inicioVencido) {
+      return BloqueoSolicitud.fechaPasada;
+    }
+    return null;
+  }
+  return borrador.inicioVencido ? BloqueoSolicitud.fechaPasada : null;
 }
 
 /// Datos del formulario que dependen del saldo y de los permisos.
@@ -142,12 +177,20 @@ class SolicitudVacacionesViewModel extends Notifier<SolicitudVacacionesState> {
   String _motivoEnviado = '';
 
   @override
-  SolicitudVacacionesState build() => SolicitudVacacionesState(
-    borrador: BorradorSolicitud.inicial(
-      hoy: BusinessClock.today(),
-      original: formulario.original,
-    ),
-  );
+  SolicitudVacacionesState build() {
+    // A medianoche (o si el reloj se corrige) cambian los límites de los
+    // selectores, pero se conservan el borrador, el motivo y los días
+    // elegidos; si ya no se pueden pedir, el bloqueo lo explica.
+    ref.listen(businessDayProvider, (_, hoy) {
+      state = state.copyWith(borrador: state.borrador.conHoy(hoy));
+    });
+    return SolicitudVacacionesState(
+      borrador: BorradorSolicitud.inicial(
+        hoy: BusinessClock.today(),
+        original: formulario.original,
+      ),
+    );
+  }
 
   // Al cambiar el borrador se descarta un rechazo anterior.
   void _editar(BorradorSolicitud borrador) => state = state.copyWith(
@@ -182,7 +225,19 @@ class SolicitudVacacionesViewModel extends Notifier<SolicitudVacacionesState> {
     if (dias.isEmpty) return;
     final vacaciones = ref.read(vacacionesViewModelProvider);
     final usuario = ref.read(usuarioActualProvider);
-    if (bloqueoSolicitud(formulario.modo, usuario, vacaciones.value) != null) {
+    // Revalida con el día de negocio de este instante: el formulario pudo
+    // quedar abierto a medianoche.
+    ref.read(businessDayProvider.notifier).check();
+    final borrador = state.borrador.conHoy(ref.read(businessDayProvider));
+    if (borrador != state.borrador) state = state.copyWith(borrador: borrador);
+    if (bloqueoSolicitud(
+          formulario.modo,
+          usuario,
+          vacaciones.value,
+          borrador: borrador,
+          original: formulario.original,
+        ) !=
+        null) {
       return;
     }
     _idsPrevios = {
@@ -276,10 +331,11 @@ final solicitudVacacionesViewModelProvider = NotifierProvider.autoDispose
 /// saldo de vacaciones y los permisos del usuario.
 final contextoSolicitudProvider = Provider.autoDispose
     .family<ContextoSolicitud, FormularioSolicitud>((ref, formulario) {
-      final total = ref.watch(
+      final borrador = ref.watch(
         solicitudVacacionesViewModelProvider(formulario)
-            .select((s) => s.borrador.total),
+            .select((s) => s.borrador),
       );
+      final total = borrador.total;
       final vacaciones = ref.watch(vacacionesViewModelProvider).value;
       final usuario = ref.watch(usuarioActualProvider);
       final saldo = vacaciones?.saldo;
@@ -291,6 +347,12 @@ final contextoSolicitudProvider = Provider.autoDispose
                 total: total,
                 original: formulario.original,
               ),
-        bloqueo: bloqueoSolicitud(formulario.modo, usuario, vacaciones),
+        bloqueo: bloqueoSolicitud(
+          formulario.modo,
+          usuario,
+          vacaciones,
+          borrador: borrador,
+          original: formulario.original,
+        ),
       );
     });

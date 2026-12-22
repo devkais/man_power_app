@@ -17,15 +17,22 @@ import '../../../shared/presentation/refrescar.dart';
 import '../../asistencias/public/domain.dart';
 import '../../asistencias/public/providers.dart';
 import '../../asistencias/public/ui.dart';
-import '../../auth/domain/usuario.dart';
-import '../../auth/presentation/auth_view_model.dart';
+import '../../auth/public/domain.dart';
+import '../../auth/public/providers.dart';
 import '../../vacaciones/public/providers.dart';
 import '../../vacaciones/public/ui.dart';
 import 'jornada_hoy_view_model.dart';
 
 /// Inicio: jornada de hoy, resumen de vacaciones y asistencias recientes.
 class InicioPage extends ConsumerWidget {
-  const InicioPage({super.key, required this.verAsistencias});
+  const InicioPage({
+    super.key,
+    required this.verAsistencias,
+    required this.marcarAsistencia,
+  });
+
+  /// Abre «Marcar asistencia» sin que Inicio conozca ese módulo.
+  final void Function(BuildContext context) marcarAsistencia;
 
   /// Abre la pestaña Asistencias. La navegación la decide `app/` (ver
   /// `app_destinations.dart`): Inicio no conoce las rutas.
@@ -46,6 +53,11 @@ class InicioPage extends ConsumerWidget {
         child: PageScrollView(
           children: [
             const _JornadaHoySection(),
+            PrimaryButton(
+              label: 'Marcar asistencia',
+              icon: Icons.fingerprint_rounded,
+              onPressed: () => marcarAsistencia(context),
+            ),
             const _VacacionesSection(),
             _AsistenciasRecientesSection(verAsistencias: verAsistencias),
           ],
@@ -81,11 +93,23 @@ class _JornadaHoySection extends ConsumerWidget {
           final requeridos = j.requeridos;
           final esperadas = j.esperadas;
 
+          final vivo = j.vivo;
           final Widget pildoras;
           if (j.errorMarcaciones) {
             pildoras = Text(
               'No se pudieron cargar las marcaciones de hoy.',
               style: context.mono(colors.error),
+            );
+          } else if (vivo?.origen == OrigenJornada.insuficiente) {
+            pildoras = Text(
+              'No se pudieron reunir todas las marcaciones de hoy. '
+              'Desliza hacia abajo para actualizar.',
+              style: context.mono(colors.error),
+            );
+          } else if (vivo == null) {
+            pildoras = Text(
+              'Cargando las marcaciones de hoy…',
+              style: context.mono(colors.onSurfaceVariant),
             );
           } else if (huecos.isEmpty) {
             pildoras = Text(
@@ -113,11 +137,14 @@ class _JornadaHoySection extends ConsumerWidget {
                 return Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    Row(
+                    // Con texto ampliado no caben juntos: el chip baja.
+                    Wrap(
+                      alignment: WrapAlignment.spaceBetween,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      spacing: AppSpacing.sm,
+                      runSpacing: AppSpacing.xs,
                       children: [
-                        Expanded(
-                          child: Text('Hoy', style: context.text.headlineLarge),
-                        ),
+                        Text('Hoy', style: context.text.headlineLarge),
                         _ChipEstado(
                           estado: j.estado,
                           fecha: Fmt.shortDay(j.hoy),
@@ -126,7 +153,7 @@ class _JornadaHoySection extends ConsumerWidget {
                     ),
                     const SizedBox(height: AppSpacing.lg),
                     _Progreso(
-                      marcas: huecos,
+                      jornada: vivo,
                       ahora: ahora,
                       requeridos: requeridos,
                     ),
@@ -140,14 +167,19 @@ class _JornadaHoySection extends ConsumerWidget {
                     const SizedBox(height: AppSpacing.md),
                     if (huecos.isEmpty)
                       pildoras
-                    else if (j.tramos.isNotEmpty)
+                    else if (vivo?.origen == OrigenJornada.oficial)
                       MarcasEnPildoras.deTramos(j.tramos, tonos: tonos)
                     else
                       MarcasEnPildoras.deMarcas(
-                        [for (final m in j.marcas.reversed) m.fecha],
-                        j.plantilla.isEmpty ? 2 : j.plantilla.length * 2,
+                        [for (final m in j.marcas) m.fecha],
+                        huecos.length,
                         tonos: tonos,
+                        fuentes: [for (final m in j.marcas) m.fuente],
                       ),
+                    if (vivo != null) ...[
+                      const SizedBox(height: AppSpacing.sm),
+                      NotaOrigenJornada(jornada: vivo),
+                    ],
                   ],
                 );
               },
@@ -163,7 +195,8 @@ class _JornadaHoySection extends ConsumerWidget {
 class _ChipEstado extends StatelessWidget {
   const _ChipEstado({required this.estado, required this.fecha});
 
-  final EstadoJornadaHoy estado;
+  /// `null` si aún no se sabe: solo se muestra la fecha.
+  final EstadoJornadaHoy? estado;
   final String fecha;
 
   @override
@@ -171,7 +204,7 @@ class _ChipEstado extends StatelessWidget {
     final colors = context.colors;
     final oscuro = Theme.of(context).brightness == Brightness.dark;
     final punto = switch (estado) {
-      EstadoJornadaHoy.sinMarcas => colors.outline,
+      EstadoJornadaHoy.sinMarcas || null => colors.outline,
       EstadoJornadaHoy.enJornada => context.kais.success,
       EstadoJornadaHoy.enPausa => context.kais.pending,
       EstadoJornadaHoy.completa => colors.primary,
@@ -193,9 +226,11 @@ class _ChipEstado extends StatelessWidget {
         children: [
           _Punto(color: punto, late: estado == EstadoJornadaHoy.enJornada),
           const SizedBox(width: AppSpacing.xs),
-          Text(
-            '${estado.etiqueta} · $fecha',
-            style: context.text.labelSmall?.copyWith(color: colors.onSurface),
+          Flexible(
+            child: Text(
+              estado == null ? fecha : '${estado!.etiqueta} · $fecha',
+              style: context.text.labelSmall?.copyWith(color: colors.onSurface),
+            ),
           ),
         ],
       ),
@@ -260,15 +295,17 @@ class _PuntoState extends State<_Punto> with SingleTickerProviderStateMixin {
   );
 }
 
-/// "7h 32m trabajadas" con "94% de 8h" y "3/4 marcas" a la derecha.
+/// "7h 32m trabajadas" con "94% de 8h" y "3/4 marcas" a la derecha. Si el
+/// cálculo es una estimación dice "estimadas"; sin información suficiente
+/// no muestra cifra.
 class _Progreso extends StatelessWidget {
   const _Progreso({
-    required this.marcas,
+    required this.jornada,
     required this.ahora,
     required this.requeridos,
   });
 
-  final List<int?> marcas;
+  final JornadaEnVivo? jornada;
   final int ahora;
   final int requeridos;
 
@@ -276,18 +313,22 @@ class _Progreso extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = context.colors;
     final variant = colors.onSurfaceVariant;
-    final minutos = minutosTrabajados(marcas, ahora: ahora);
-    final texto = horasMinutos(minutos);
-    final porcentaje = requeridos <= 0
-        ? 0
+    final minutos = jornada?.minutosEn(ahora);
+    final texto = minutos == null ? '—' : horasMinutos(minutos);
+    final porcentaje = minutos == null || requeridos <= 0
+        ? null
         : (minutos * 100 / requeridos).floor();
-    final marcadas = marcas.where((m) => m != null).length;
+    final marcadas = jornada?.marcasRegistradas ?? 0;
+    final posiciones = jornada?.marcas.length ?? 0;
+    final estimada = jornada?.esEstimada ?? false;
     return Row(
       crossAxisAlignment: CrossAxisAlignment.end,
       children: [
         Expanded(
           child: Semantics(
-            label: '$texto trabajadas hoy',
+            label: minutos == null
+                ? 'Tiempo trabajado hoy sin información suficiente'
+                : '$texto ${estimada ? 'estimadas' : 'trabajadas'} hoy',
             excludeSemantics: true,
             child: Text.rich(
               TextSpan(
@@ -299,7 +340,7 @@ class _Progreso extends StatelessWidget {
                     ),
                   ),
                   TextSpan(
-                    text: '  trabajadas',
+                    text: estimada ? '  estimadas' : '  trabajadas',
                     style: context.text.bodyMedium?.copyWith(color: variant),
                   ),
                 ],
@@ -316,16 +357,17 @@ class _Progreso extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           children: [
             Text(
-              '$porcentaje% de ${Fmt.minutes(requeridos)}',
+              '${porcentaje == null ? '—' : '$porcentaje%'} de '
+              '${Fmt.minutes(requeridos)}',
               style: context.text.labelMedium?.copyWith(
                 color: colors.primary,
                 fontFeatures: const [FontFeature.tabularFigures()],
               ),
             ),
             const SizedBox(height: 2),
-            if (marcas.isNotEmpty)
+            if (posiciones > 0)
               Text(
-                '$marcadas/${marcas.length} marcas',
+                '$marcadas/$posiciones marcas',
                 style: context.text.labelSmall?.copyWith(color: variant),
               ),
           ],

@@ -1,0 +1,26 @@
+{
+  "horaServidor": "2026-12-11T11:58:03.000Z",
+  "habilitada": true,
+  "geocercas": [
+    {
+      "sucursalId": 3,
+      "nombre": "Sucursal Centro",
+      "latitud": -17.7833,
+      "longitud": -63.1821,
+      "radioMetros": 50,
+      "precisionMaximaMetros": 50
+    }
+  ],
+  "biometriaRequerida": "NINGUNA",
+  "horarioHoy": [
+    {
+      "horaInicio": "08:00",
+      "horaFin": "12:00"
+    }
+  ],
+  "ultimaMarca": {
+    "fechaMarcacion": "2026-12-11T11:55:00.000Z",
+    "fuente": "MOVIL",
+    "estado": "VALIDA"
+  }
+}

@@ -5,8 +5,10 @@ import '../../../core/utils/clock_time.dart';
 import '../../../core/utils/dates.dart';
 import '../../../core/utils/json_reader.dart';
 import '../../../shared/domain/tono_estado.dart';
+import 'fuente_estado_marca.dart';
 
 export '../../../shared/domain/tono_estado.dart';
+export 'fuente_estado_marca.dart';
 
 /// Rango de fechas consultado (`fechaInicio` / `fechaFin`, máximo 62 días y
 /// sin fechas futuras).
@@ -27,7 +29,8 @@ class PeriodoAsistencia {
   /// Últimos [dias] días hasta [dia], ambos incluidos.
   factory PeriodoAsistencia.ultimosDias(DateTime dia, int dias) =>
       PeriodoAsistencia(
-        Dates.dateOnly(dia).subtract(Duration(days: dias - 1)),
+        // Por calendario: restar horas falla si el teléfono cambia de horario.
+        DateTime(dia.year, dia.month, dia.day - (dias - 1)),
         Dates.dateOnly(dia),
       );
 
@@ -142,25 +145,49 @@ class TramoJornada {
     required this.estado,
     this.entradaRegistrada,
     this.salidaRegistrada,
+    this.entradaFuente,
+    this.salidaFuente,
   });
 
-  factory TramoJornada.fromJson(Map<String, dynamic> j) => TramoJornada(
-    numero: j.integer('numeroTramo'),
-    nombre: j.str('nombreTramo'),
-    inicioEsperado: BusinessClock.parseTime(j.str('horaInicioEsperada')),
-    finEsperado: BusinessClock.parseTime(j.str('horaFinEsperada')),
-    entradaRegistrada: BusinessClock.parseTimeOrNull(
+  factory TramoJornada.fromJson(Map<String, dynamic> j) {
+    final entrada = BusinessClock.parseTimeOrNull(
       j.strOrNull('entradaRegistrada'),
-    ),
-    salidaRegistrada: BusinessClock.parseTimeOrNull(
+    );
+    final salida = BusinessClock.parseTimeOrNull(
       j.strOrNull('salidaRegistrada'),
-    ),
-    minutosEsperados: j.integer('minutosEsperados'),
-    minutosTrabajados: j.integer('minutosTrabajados'),
-    minutosAtraso: j.integer('minutosAtraso'),
-    minutosSalidaAnticipada: j.integer('minutosSalidaAnticipada'),
-    estado: EstadoTramo.fromCodigo(j.str('estado')),
-  );
+    );
+    return TramoJornada(
+      numero: j.integer('numeroTramo'),
+      nombre: j.str('nombreTramo'),
+      inicioEsperado: BusinessClock.parseTime(j.str('horaInicioEsperada')),
+      finEsperado: BusinessClock.parseTime(j.str('horaFinEsperada')),
+      entradaRegistrada: entrada,
+      salidaRegistrada: salida,
+      entradaFuente: _fuenteDeTramo(j, 'entradaFuente', entrada != null),
+      salidaFuente: _fuenteDeTramo(j, 'salidaFuente', salida != null),
+      minutosEsperados: j.integer('minutosEsperados'),
+      minutosTrabajados: j.integer('minutosTrabajados'),
+      minutosAtraso: j.integer('minutosAtraso'),
+      minutosSalidaAnticipada: j.integer('minutosSalidaAnticipada'),
+      estado: EstadoTramo.fromCodigo(j.str('estado')),
+    );
+  }
+
+  /// Sin marca no hay fuente. El contrato original no trae el campo: sus
+  /// marcas se interpretan como del reloj. Presente pero vacío con una marca
+  /// registrada es una fuente desconocida.
+  static FuenteMarca? _fuenteDeTramo(
+    Map<String, dynamic> j,
+    String campo,
+    bool hayMarca,
+  ) {
+    if (!hayMarca) return null;
+    if (!j.containsKey(campo)) return FuenteMarca.biometrico;
+    final codigo = j.strOrNull(campo);
+    return codigo == null
+        ? FuenteMarca.desconocida
+        : FuenteMarca.fromCodigo(codigo);
+  }
 
   final int numero;
   final String nombre;
@@ -170,6 +197,10 @@ class TramoJornada {
   /// Horas locales registradas; `null` si falta la marca.
   final ClockTime? entradaRegistrada;
   final ClockTime? salidaRegistrada;
+
+  /// De dónde viene cada marca del tramo; `null` si falta la marca.
+  final FuenteMarca? entradaFuente;
+  final FuenteMarca? salidaFuente;
   final int minutosEsperados;
   final int minutosTrabajados;
   final int minutosAtraso;
@@ -228,12 +259,8 @@ class DiaAsistencia {
     salidaEsperada: BusinessClock.parseTimeOrNull(
       j.strOrNull('salidaEsperada'),
     ),
-    entradaRegistrada: BusinessClock.fromInstantOrNull(
-      j.strOrNull('entradaRegistrada'),
-    ),
-    salidaRegistrada: BusinessClock.fromInstantOrNull(
-      j.strOrNull('salidaRegistrada'),
-    ),
+    entradaRegistrada: _instanteLocal(j.strOrNull('entradaRegistrada')),
+    salidaRegistrada: _instanteLocal(j.strOrNull('salidaRegistrada')),
     minutosExigibles: j.intOrNull('minutosExigibles'),
     minutosTrabajados: j.intOrNull('minutosTrabajados'),
     minutosAtraso: j.intOrNull('minutosAtraso'),
@@ -243,6 +270,12 @@ class DiaAsistencia {
     tramos: j.objects('detalleTramos').map(TramoJornada.fromJson).toList(),
     observaciones: j.strings('observaciones'),
   );
+
+  /// Instante → hora de pared de Bolivia. Sin zona explícita es un formato
+  /// inválido: interpretarlo dependería de la zona del teléfono.
+  static DateTime? _instanteLocal(String? iso) => iso == null || iso.isEmpty
+      ? null
+      : BusinessClock.fromUtc(BusinessClock.parseInstant(iso));
 
   final DateTime fecha;
   final EstadoAsistencia estado;
@@ -288,13 +321,11 @@ class DiaAsistencia {
 }
 
 /// Totales del periodo (`resumen`). Los conteos `null` no se convierten en 0.
+/// El contrato original repite aquí los datos del empleado; el nuevo no los
+/// menciona, así que son opcionales. Siempre están en [EmpleadoAsistencia].
 @immutable
 class ResumenAsistencias {
   const ResumenAsistencias({
-    required this.empleadoId,
-    required this.nombre,
-    required this.apellido,
-    required this.ci,
     required this.diasExigibles,
     required this.diasSinMarcacion,
     required this.diasMarcacionIncompleta,
@@ -307,14 +338,14 @@ class ResumenAsistencias {
     required this.diasEnCurso,
     required this.diasNoLaborables,
     this.promedioMinutosDiarios,
+    this.empleadoId,
+    this.nombre,
+    this.apellido,
+    this.ci,
   });
 
   factory ResumenAsistencias.fromJson(Map<String, dynamic> j) =>
       ResumenAsistencias(
-        empleadoId: j.integer('empleadoId'),
-        nombre: j.str('nombre'),
-        apellido: j.str('apellido'),
-        ci: j.str('ci'),
         diasExigibles: j.integer('diasExigibles'),
         diasSinMarcacion: j.integer('diasSinMarcacion'),
         diasMarcacionIncompleta: j.integer('diasMarcacionIncompleta'),
@@ -327,12 +358,12 @@ class ResumenAsistencias {
         diasEnCurso: j.integer('diasEnCurso'),
         diasNoLaborables: j.integer('diasNoLaborables'),
         promedioMinutosDiarios: j.numberOrNull('promedioMinutosDiarios'),
+        empleadoId: j.intOrNull('empleadoId'),
+        nombre: j.strOrNull('nombre'),
+        apellido: j.strOrNull('apellido'),
+        ci: j.strOrNull('ci'),
       );
 
-  final int empleadoId;
-  final String nombre;
-  final String apellido;
-  final String ci;
   final int diasExigibles;
   final int diasSinMarcacion;
   final int diasMarcacionIncompleta;
@@ -347,6 +378,12 @@ class ResumenAsistencias {
 
   /// `null` si faltan cálculos, horarios o días exigibles.
   final double? promedioMinutosDiarios;
+
+  /// Identidad del empleado; `null` si el servidor no la repite aquí.
+  final int? empleadoId;
+  final String? nombre;
+  final String? apellido;
+  final String? ci;
 }
 
 /// Empleado de la consulta (`empleado`).
@@ -384,6 +421,7 @@ class ReporteAsistencias {
     required this.dias,
     required this.controlAsistencia,
     required this.dispositivoVinculado,
+    this.marcasPendientes,
   });
 
   factory ReporteAsistencias.fromJson(Map<String, dynamic> j) =>
@@ -402,6 +440,7 @@ class ReporteAsistencias {
         dias: j.objects('dias').map(DiaAsistencia.fromJson).toList(),
         controlAsistencia: j.boolean('controlAsistencia', fallback: true),
         dispositivoVinculado: j.boolean('dispositivoVinculado', fallback: true),
+        marcasPendientes: j.intOrNull('marcasPendientes'),
       );
 
   final PeriodoAsistencia periodo;
@@ -412,7 +451,16 @@ class ReporteAsistencias {
   /// Orden cronológico ascendente (como llega de la API).
   final List<DiaAsistencia> dias;
   final bool controlAsistencia;
+
+  /// Solo indica si hay un reloj biométrico asociado al empleado. NO significa
+  /// que no tenga marcaciones: un empleado sin reloj puede marcar desde el
+  /// celular.
   final bool dispositivoVinculado;
+
+  /// Marcas del celular del periodo que esperan revisión de RRHH. `null` en
+  /// el contrato original (no la informa). Es del periodo consultado, no de
+  /// hoy.
+  final int? marcasPendientes;
 
   /// Días del más reciente al más antiguo.
   List<DiaAsistencia> get diasRecientes => dias.reversed.toList();
@@ -425,19 +473,76 @@ class ReporteAsistencias {
   }
 }
 
-/// Marca cruda del biométrico (`data[]` de marcaciones).
+/// Registro original de `GET /mis-asistencias/marcaciones`: una marca del
+/// reloj biométrico o del celular. No dice cuál fue entrada o salida (eso lo
+/// resuelven los tramos de la jornada).
 @immutable
 class Marcacion {
-  const Marcacion({required this.fecha, this.dispositivo});
+  const Marcacion({
+    required this.instante,
+    this.fuente = FuenteMarca.biometrico,
+    this.fuenteCodigo = 'BIOMETRICO',
+    this.estado,
+    this.estadoCodigo,
+    this.dispositivo,
+    this.sucursal,
+    this.motivos = const [],
+  });
 
-  factory Marcacion.fromJson(Map<String, dynamic> j) => Marcacion(
-    fecha: BusinessClock.fromInstant(j.str('fechaMarcacion')),
-    dispositivo: j.strOrNull('dispositivo'),
-  );
+  factory Marcacion.fromJson(Map<String, dynamic> j) {
+    final fuenteCodigo = j.strOrNull('fuente');
+    final estadoCodigo = j.strOrNull('estado');
+    return Marcacion(
+      instante: BusinessClock.parseInstant(j.str('fechaMarcacion')),
+      fuente: FuenteMarca.deMarcacion(fuenteCodigo),
+      fuenteCodigo: fuenteCodigo ?? FuenteMarca.biometrico.codigo,
+      estado: estadoCodigo == null
+          ? null
+          : EstadoMarca.fromCodigo(estadoCodigo),
+      estadoCodigo: estadoCodigo,
+      dispositivo: j.strOrNull('dispositivo'),
+      sucursal: j.strOrNull('sucursal'),
+      motivos: j.strings('motivos'),
+    );
+  }
 
-  /// Instante de la marca en hora de Bolivia.
-  final DateTime fecha;
+  /// Instante original en UTC, con toda su precisión.
+  final DateTime instante;
+
+  final FuenteMarca fuente;
+
+  /// Texto original de `fuente` (para fuentes que la app no conoce).
+  final String fuenteCodigo;
+
+  /// Solo marcas del celular; `null` para el reloj.
+  final EstadoMarca? estado;
+
+  /// Texto original de `estado`.
+  final String? estadoCodigo;
   final String? dispositivo;
+  final String? sucursal;
+  final List<String> motivos;
+
+  /// Hora de pared de Bolivia (sin milisegundos), para mostrar y agrupar.
+  DateTime get fecha => BusinessClock.fromUtc(instante);
+
+  bool get enRevision => estado == EstadoMarca.pendiente;
+
+  bool get rechazada => estado == EstadoMarca.rechazada;
+
+  /// Texto del estado; un estado desconocido se muestra como llegó.
+  String? get etiquetaEstado =>
+      estado == EstadoMarca.desconocido ? estadoCodigo : estado?.etiqueta;
+
+  /// Si puede usarse para estimar la jornada cuando ManPower no entrega
+  /// tramos: las del reloj y las del celular válidas o aprobadas. Nunca las
+  /// pendientes, rechazadas ni de estado o fuente desconocidos.
+  bool get candidataParaEstimacion => switch (fuente) {
+    FuenteMarca.biometrico => true,
+    FuenteMarca.movil =>
+      estado == EstadoMarca.valida || estado == EstadoMarca.aprobada,
+    FuenteMarca.manual || FuenteMarca.desconocida => false,
+  };
 }
 
 /// Página de `GET /mis-asistencias/marcaciones`.

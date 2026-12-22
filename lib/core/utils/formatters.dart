@@ -63,6 +63,11 @@ abstract final class Fmt {
   static String longDay(DateTime d) =>
       '${_weekdaysLong[d.weekday - 1]} ${d.day} ${_monthsShort[d.month - 1]}';
 
+  /// `Jueves, 17 de diciembre`
+  static String fullDay(DateTime d) =>
+      '${_weekdaysLong[d.weekday - 1]}, ${d.day} de '
+      '${_monthsLong[d.month - 1].toLowerCase()}';
+
   /// `Diciembre 2026`
   static String monthYear(DateTime d) =>
       '${_monthsLong[d.month - 1]} ${d.year}';

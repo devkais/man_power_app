@@ -1,3 +1,4 @@
+import java.util.Base64
 import java.util.Properties
 
 plugins {
@@ -28,7 +29,6 @@ android {
     }
 
     defaultConfig {
-        // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
         applicationId = "com.kais.man_power_app"
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
@@ -40,6 +40,20 @@ android {
         // flag during build.
         versionCode = flutter.versionCode
         versionName = flutter.versionName
+        // --dart-define llega a Gradle como `dart-defines` (base64, separado
+        // por comas). Se reutiliza para el número de proyecto de Google Cloud.
+        val dartDefines = (project.findProperty("dart-defines") as String?)
+            ?.split(",")
+            ?.filter { it.isNotBlank() }
+            ?.mapNotNull {
+                val par = String(Base64.getDecoder().decode(it), Charsets.UTF_8)
+                val i = par.indexOf('=')
+                if (i > 0) par.substring(0, i) to par.substring(i + 1) else null
+            }
+            ?.toMap()
+            ?: emptyMap()
+        manifestPlaceholders["googleCloudProjectNumber"] =
+            dartDefines["GOOGLE_CLOUD_PROJECT_NUMBER"]?.trim() ?: ""
     }
 
     signingConfigs {
@@ -92,4 +106,8 @@ dependencies {
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")
     // FileProvider del actualizador.
     implementation("androidx.core:core-ktx:1.13.1")
+    // Temas AppCompat, que pide el diálogo biométrico (`local_auth`).
+    implementation("androidx.appcompat:appcompat:1.7.0")
+    // Play Integrity (petición estándar) para la marcación.
+    implementation("com.google.android.play:integrity:1.4.0")
 }

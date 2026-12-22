@@ -113,7 +113,10 @@ class LinkButton extends StatelessWidget {
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Text(label, style: style?.copyWith(color: color)),
+            // Flexible: con texto ampliado la etiqueta pasa de línea.
+            Flexible(
+              child: Text(label, style: style?.copyWith(color: color)),
+            ),
             if (trailingIcon != null) ...[
               const SizedBox(width: AppSpacing.xs),
               Icon(trailingIcon, size: 18, color: color),

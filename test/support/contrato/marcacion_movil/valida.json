@@ -1,0 +1,11 @@
+{
+  "id": "6c1d0c34-2b0e-4a43-9d0c-5e6c3f1f9b71",
+  "estado": "VALIDA",
+  "fechaMarcacion": "2026-12-11T11:58:03.000Z",
+  "sucursal": "Sucursal Centro",
+  "sucursalId": 3,
+  "distanciaMetros": 18.4,
+  "radioMetros": 50,
+  "motivos": [],
+  "mensaje": "Marca registrada a las 07:58"
+}

@@ -1,0 +1,12 @@
+{
+  "nonce": "kq9Zt0x2T1ubmJ8vQxj3VA",
+  "installationId": "0f8fad5b-d9cb-469f-a165-70867728950e",
+  "latitud": -17.783412,
+  "longitud": -63.182255,
+  "precisionMetros": 12.5,
+  "fechaHoraTelefono": "2026-12-11T11:58:01Z",
+  "ubicacionSimulada": false,
+  "tokenIntegridad": "token-ficticio",
+  "verificacionBiometrica": "NINGUNA",
+  "firma": "MEUCIQDfirmaficticia"
+}

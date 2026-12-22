@@ -26,6 +26,15 @@
 	<string>$(FLUTTER_BUILD_NUMBER)</string>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
+	<key>NSFaceIDUsageDescription</key>
+	<string>KAIS usa Face ID para confirmar tu identidad al marcar asistencia.</string>
+	<key>NSLocationTemporaryUsageDescriptionDictionary</key>
+	<dict>
+		<key>MarcarAsistencia</key>
+		<string>Para comprobar que estás en la sucursal al marcar asistencia hace falta tu ubicación precisa.</string>
+	</dict>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>KAIS usa tu ubicación precisa, solo mientras marcas asistencia, para comprobar que estás en la sucursal.</string>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>

@@ -8,4 +8,7 @@ abstract final class AppRoutes {
   static const vacaciones = '/vacaciones';
   static const asistencias = '/asistencias';
   static const perfil = '/perfil';
+
+  /// Ruta secundaria sobre la barra: se abre con `push` y conserva la pestaña.
+  static const marcar = '/marcar';
 }

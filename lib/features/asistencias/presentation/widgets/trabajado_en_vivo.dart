@@ -6,19 +6,19 @@ import '../../../../core/extensions/context_extensions.dart';
 import '../../../../core/utils/business_clock.dart';
 import '../../domain/jornada_en_vivo.dart';
 
-/// Tiempo trabajado hoy ("4h 35m trabajadas") calculado con las marcas y la
-/// hora del dispositivo. Mientras haya un tramo abierto se actualiza al
-/// cambiar cada minuto.
+/// Tiempo trabajado hoy ("4h 35m trabajadas") según la [JornadaEnVivo]:
+/// los tramos de ManPower o, sin ellos, la estimación con las marcas. El
+/// tramo abierto se cuenta con la hora de negocio y se actualiza al cambiar
+/// cada minuto. Sin información suficiente muestra "—" en lugar de una cifra.
 class TrabajadoEnVivo extends StatefulWidget {
   const TrabajadoEnVivo({
     super.key,
-    required this.marcas,
+    required this.jornada,
     this.color,
     this.sufijo = 'trabajadas',
   });
 
-  /// Marcas por posición (minuto del día; `null` = sin marcar).
-  final List<int?> marcas;
+  final JornadaEnVivo jornada;
   final Color? color;
 
   /// Texto pequeño junto a la cifra; `null` para omitirlo.
@@ -31,7 +31,7 @@ class TrabajadoEnVivo extends StatefulWidget {
 class _TrabajadoEnVivoState extends State<TrabajadoEnVivo> {
   Timer? _timer;
 
-  bool get _enCurso => widget.marcas.where((m) => m != null).length.isOdd;
+  bool get _enCurso => widget.jornada.tieneTramoAbierto;
 
   @override
   void initState() {
@@ -69,15 +69,14 @@ class _TrabajadoEnVivoState extends State<TrabajadoEnVivo> {
 
   @override
   Widget build(BuildContext context) {
-    final texto = horasMinutos(
-      minutosTrabajados(
-        widget.marcas,
-        ahora: minutoDelDia(BusinessClock.now()),
-      ),
-    );
+    final minutos = widget.jornada.minutosEn(minutoDelDia(BusinessClock.now()));
+    final texto = minutos == null ? '—' : horasMinutos(minutos);
     final sufijo = widget.sufijo;
     return Semantics(
-      label: '$texto trabajadas hoy',
+      label: minutos == null
+          ? 'Tiempo trabajado hoy sin información suficiente'
+          : '$texto ${widget.jornada.esEstimada ? 'estimadas' : 'trabajadas'} '
+                'hoy',
       excludeSemantics: true,
       child: Text.rich(
         TextSpan(

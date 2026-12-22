@@ -8,6 +8,7 @@ import '../core/platform/native_appearance.dart';
 import '../core/theme/app_theme.dart';
 import '../core/theme/theme_mode_controller.dart';
 import '../core/theme/transition/theme_transition.dart';
+import 'notifications/notification_navigation.dart';
 import 'router/app_router.dart';
 
 class KaisApp extends ConsumerWidget {
@@ -41,6 +42,8 @@ class KaisApp extends ConsumerWidget {
     final modo = ref.watch(themeModeProvider);
     // Las vistas nativas de iOS (barra Liquid Glass) siguen el modo de la app.
     NativeAppearance.sync(modo);
+    // Abre Marcar al pulsar un recordatorio, con la app en cualquier pantalla.
+    ref.watch(notificationNavigationProvider);
     return MaterialApp.router(
       title: AppInfo.name,
       debugShowCheckedModeBanner: false,

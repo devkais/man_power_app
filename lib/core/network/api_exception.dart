@@ -8,19 +8,23 @@ class ApiException extends AppException {
   const ApiException(
     super.message, {
     required this.statusCode,
+    this.code,
     this.fieldErrors = const {},
     this.retryAfter,
   });
 
   /// Construye el error a partir del cuerpo JSON de la API, que puede ser
-  /// `{message, error, statusCode}` o `{message, fieldErrors}`; `message`
-  /// también puede llegar como arreglo.
+  /// `{message, error, statusCode}`, `{statusCode, code, message}` o
+  /// `{message, fieldErrors}`; `message` también puede llegar como arreglo.
+  /// El estado HTTP real manda: el `statusCode` del cuerpo se ignora. Un
+  /// cuerpo que no sea JSON (p. ej. HTML de un proxy) nunca se muestra.
   factory ApiException.fromResponse(
     int statusCode,
     String body, {
     Map<String, String> headers = const {},
   }) {
     String? message;
+    String? code;
     var fieldErrors = <String, String>{};
     try {
       final json = jsonDecode(body);
@@ -31,6 +35,8 @@ class ApiException extends AppException {
           final List<dynamic> l => l.map((e) => '$e').join('\n'),
           _ => null,
         };
+        final c = json['code'];
+        if (c is String && c.trim().isNotEmpty) code = c.trim();
         final fe = json['fieldErrors'];
         if (fe is Map) {
           fieldErrors = fe.map((k, v) => MapEntry('$k', '$v'));
@@ -40,13 +46,21 @@ class ApiException extends AppException {
       // Cuerpo no JSON: se usa el mensaje por defecto.
     }
 
-    final retryAfter = parseRetryAfter(headers['retry-after']);
+    final retryAfter = parseRetryAfter(_cabecera(headers, 'retry-after'));
     return ApiException(
       _mensajeVisible(statusCode, message, fieldErrors, retryAfter),
       statusCode: statusCode,
+      code: code,
       fieldErrors: fieldErrors,
       retryAfter: retryAfter,
     );
+  }
+
+  static String? _cabecera(Map<String, String> headers, String nombre) {
+    for (final e in headers.entries) {
+      if (e.key.toLowerCase() == nombre) return e.value;
+    }
+    return null;
   }
 
   /// `Retry-After` en segundos o como fecha HTTP; `null` si no viene.
@@ -66,6 +80,12 @@ class ApiException extends AppException {
   }
 
   final int statusCode;
+
+  /// Código de negocio del cuerpo (`EQUIPO_PENDIENTE`,
+  /// `NONCE_USADO_O_VENCIDO`, `MARCA_MUY_SEGUIDA`...), o `null` en los errores
+  /// estándar. Un código desconocido se conserva tal cual: cada módulo decide
+  /// cómo tratarlo.
+  final String? code;
 
   /// Errores por campo (`motivo`, `dias.0.fecha`, ...).
   final Map<String, String> fieldErrors;
@@ -113,6 +133,14 @@ class NetworkException extends AppException {
     : super(
         'No pudimos conectar con el servidor. Revisa tu conexión a internet.',
       );
+}
+
+/// La sesión que originó una petición autenticada dejó de ser la vigente
+/// (cerró sesión o entró otra cuenta) mientras la petición esperaba o estaba en
+/// vuelo. La operación se cancela y su resultado se descarta.
+class SessionChangedException extends AppException {
+  const SessionChangedException()
+    : super('La sesión cambió. Vuelve a intentarlo.');
 }
 
 /// Reintentos automáticos de las lecturas (providers de Riverpod): solo

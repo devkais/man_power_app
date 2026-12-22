@@ -30,6 +30,8 @@ class AppDestination {
   final WidgetBuilder builder;
 }
 
+void _marcar(BuildContext context) => context.push(AppRoutes.marcar);
+
 /// Pestañas principales, en orden. El router y la barra inferior se generan
 /// a partir de esta lista, así que agregar un módulo es agregar una entrada.
 final List<AppDestination> appDestinations = [
@@ -42,6 +44,7 @@ final List<AppDestination> appDestinations = [
     simboloSeleccionado: 'house.fill',
     builder: (_) => InicioPage(
       verAsistencias: (context) => context.go(AppRoutes.asistencias),
+      marcarAsistencia: _marcar,
     ),
   ),
   AppDestination(
@@ -60,7 +63,7 @@ final List<AppDestination> appDestinations = [
     selectedIcon: Icons.fact_check_rounded,
     simbolo: 'list.clipboard',
     simboloSeleccionado: 'list.clipboard.fill',
-    builder: (_) => const AsistenciasPage(),
+    builder: (_) => const AsistenciasPage(marcarAsistencia: _marcar),
   ),
   AppDestination(
     path: AppRoutes.perfil,

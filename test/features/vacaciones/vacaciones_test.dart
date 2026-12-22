@@ -2,7 +2,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:man_power_app/core/network/api_client.dart';
 import 'package:man_power_app/core/network/api_exception.dart';
 import 'package:man_power_app/core/utils/business_clock.dart';
-import 'package:man_power_app/features/auth/data/api_auth_repository.dart';
 import 'package:man_power_app/features/vacaciones/data/api_vacaciones_repository.dart';
 import 'package:man_power_app/features/vacaciones/domain/vacaciones.dart';
 
@@ -117,9 +116,12 @@ void main() {
       final backend = FakeApiBackend(latency: Duration.zero);
       String? token;
       final api = ApiClient(transport: backend, token: () => token);
-      token = (await ApiAuthRepository(
-        api,
-      ).signIn(username: 'mgarcia', password: 'secreto')).accessToken;
+      final login = await api.post(
+        '/auth/login',
+        body: {'username': 'mgarcia', 'password': 'secreto'},
+        auth: false,
+      ) as Map<String, dynamic>;
+      token = login['accessToken'] as String;
       repo = ApiVacacionesRepository(api);
     });
 

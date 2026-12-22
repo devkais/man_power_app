@@ -73,8 +73,8 @@ void main() {
       final api = ApiClient(
         transport: t,
         token: () => 'abc',
-        onUnauthorized: (token) {
-          expect(token, 'abc');
+        onAuthError: (error, {tokenUsado}) {
+          expect(tokenUsado, 'abc');
           expirada++;
         },
       );

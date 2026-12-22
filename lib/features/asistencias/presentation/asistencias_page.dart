@@ -9,10 +9,13 @@ import '../../../core/utils/formatters.dart';
 import '../../../core/widgets/widgets.dart';
 import '../../../shared/presentation/async_value_view.dart';
 import '../../../shared/presentation/empleado_header.dart';
+import '../../../shared/presentation/tono_estado_style.dart';
 import '../domain/asistencia.dart';
 import 'asistencias_providers.dart';
+import 'marcaciones_mes_view_model.dart';
 import 'widgets/detalle_jornada_sheet.dart';
 import 'widgets/estado_asistencia_label.dart';
+import 'widgets/marca_fila.dart';
 import 'widgets/tramos_del_dia.dart';
 
 enum _Vista { jornadas, marcaciones }
@@ -21,7 +24,10 @@ enum _FiltroJornada { todas, completas, conAtraso }
 
 /// Asistencias del mes: resumen, jornadas por tramos y marcaciones crudas.
 class AsistenciasPage extends ConsumerStatefulWidget {
-  const AsistenciasPage({super.key});
+  const AsistenciasPage({super.key, this.marcarAsistencia});
+
+  /// Abre «Marcar asistencia»; la navegación la decide `app/`.
+  final void Function(BuildContext context)? marcarAsistencia;
 
   @override
   ConsumerState<AsistenciasPage> createState() => _AsistenciasPageState();
@@ -30,7 +36,6 @@ class AsistenciasPage extends ConsumerStatefulWidget {
 class _AsistenciasPageState extends ConsumerState<AsistenciasPage> {
   _Vista _vista = _Vista.jornadas;
   _FiltroJornada _filtro = _FiltroJornada.todas;
-  int _pagina = 1;
 
   bool _coincide(DiaAsistencia d) => switch (_filtro) {
     _FiltroJornada.todas => true,
@@ -44,16 +49,14 @@ class _AsistenciasPageState extends ConsumerState<AsistenciasPage> {
     final reporte = ref.watch(reporteAsistenciasProvider(periodo));
     // Las marcaciones solo se piden al abrir esa vista.
     final marcaciones = _vista == _Vista.marcaciones
-        ? ref.watch(marcacionesProvider(ConsultaMarcaciones(periodo, _pagina)))
+        ? ref.watch(marcacionesMesViewModelProvider)
         : null;
-    final totalMarcaciones = marcaciones?.value?.total;
-    // Al cambiar el periodo (nuevo día o mes) se vuelve a la primera página.
-    ref.listen(periodoMesActualProvider, (_, _) {
-      if (_pagina != 1) setState(() => _pagina = 1);
-    });
+    final totalMarcaciones = marcaciones?.total;
 
     Future<void> refrescar() async {
-      setState(() => _pagina = 1);
+      if (_vista == _Vista.marcaciones) {
+        ref.read(marcacionesMesViewModelProvider.notifier).reiniciar();
+      }
       ref.read(refrescarAsistenciasProvider)();
       await ref.read(reporteAsistenciasProvider(periodo).future);
     }
@@ -72,6 +75,15 @@ class _AsistenciasPageState extends ConsumerState<AsistenciasPage> {
                   large: true,
                   trailing: _SelectorMes(mes: periodo.inicio),
                 ),
+                if (widget.marcarAsistencia case final marcar?) ...[
+                  const SizedBox(height: AppSpacing.md),
+                  PrimaryButton(
+                    label: 'Marcar asistencia',
+                    icon: Icons.fingerprint_rounded,
+                    size: ButtonSize.compact,
+                    onPressed: () => marcar(context),
+                  ),
+                ],
                 const SizedBox(height: AppSpacing.lg),
                 AsyncValueView(
                   value: reporte,
@@ -109,9 +121,13 @@ class _AsistenciasPageState extends ConsumerState<AsistenciasPage> {
               )
             else
               _Marcaciones(
-                value: marcaciones!,
-                onPagina: (p) => setState(() => _pagina = p),
-                onRetry: () => ref.invalidate(marcacionesProvider),
+                value: marcaciones!.valor,
+                onPagina: ref
+                    .read(marcacionesMesViewModelProvider.notifier)
+                    .irA,
+                onRetry: ref
+                    .read(marcacionesMesViewModelProvider.notifier)
+                    .reintentar,
               ),
           ],
         ),
@@ -221,16 +237,29 @@ class _Resumen extends StatelessWidget {
               ),
           ],
         ),
-        if (!reporte.dispositivoVinculado || !reporte.controlAsistencia) ...[
+        if ((reporte.marcasPendientes ?? 0) > 0) ...[
           const SizedBox(height: AppSpacing.md),
-          FeedbackBanner(
+          Row(
+            children: [
+              Expanded(
+                child: StatusLabel(
+                  label: 'Marcas en revisión',
+                  icon: iconoEstadoMarca(EstadoMarca.pendiente),
+                  color: EstadoMarca.pendiente.tono.color(context),
+                ),
+              ),
+              Text('${reporte.marcasPendientes}', style: context.mono()),
+            ],
+          ),
+        ],
+        if (!reporte.controlAsistencia) ...[
+          const SizedBox(height: AppSpacing.md),
+          const FeedbackBanner(
             type: FeedbackType.error,
             textAlign: TextAlign.start,
-            message: !reporte.dispositivoVinculado
-                ? 'No tienes un dispositivo de marcación vinculado. '
-                      'Comunícate con Recursos Humanos.'
-                : 'Tu control de asistencia está deshabilitado; '
-                      'se muestra el historial.',
+            message:
+                'Tu control de asistencia está deshabilitado; '
+                'se muestra el historial.',
           ),
         ],
       ],
@@ -487,54 +516,14 @@ class _Marcaciones extends StatelessWidget {
             if (p.totalPages == 0) {
               return const CaptionText('No hay marcaciones en este periodo.');
             }
-            // La página quedó fuera del total (p. ej. bajó totalPages): se
-            // pasa a la última válida.
-            if (p.page > p.totalPages) {
-              WidgetsBinding.instance.addPostFrameCallback(
-                (_) => onPagina(p.totalPages),
-              );
-              return const SizedBox(height: 48);
-            }
+            // La página quedó fuera del total: el ViewModel ya pasa a la
+            // última válida; mientras tanto no se dibuja nada.
+            if (p.page > p.totalPages) return const SizedBox(height: 48);
             return Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 GroupedList(
-                  children: [
-                    for (final m in p.data)
-                      Padding(
-                        padding: AppSpacing.groupedRow,
-                        child: Row(
-                          children: [
-                            Icon(
-                              Icons.fingerprint_rounded,
-                              size: 22,
-                              color: colors.primary,
-                            ),
-                            const SizedBox(width: AppSpacing.md),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    Fmt.clock(m.fecha),
-                                    style: context.mono(),
-                                  ),
-                                  const SizedBox(height: 2),
-                                  CaptionText(Fmt.date(m.fecha)),
-                                ],
-                              ),
-                            ),
-                            const SizedBox(width: AppSpacing.sm),
-                            StatusLabel(
-                              label: m.dispositivo ?? 'Sin dispositivo',
-                              icon: Icons.sensors_rounded,
-                              color: colors.primary,
-                              iconSize: 16,
-                            ),
-                          ],
-                        ),
-                      ),
-                  ],
+                  children: [for (final m in p.data) MarcaFila(marca: m)],
                 ),
                 const SizedBox(height: AppSpacing.md),
                 Padding(

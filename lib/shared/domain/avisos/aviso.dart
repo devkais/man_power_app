@@ -57,7 +57,9 @@ class Aviso {
 
   final DateTime creado;
 
-  /// Fin de la vigencia; `null` = mientras la fuente lo siga entregando.
+  /// Fin de la vigencia, en hora de negocio (campos de Bolivia, como
+  /// `BusinessClock.now()`; no es un instante UTC). `null` = mientras la
+  /// fuente lo siga entregando.
   final DateTime? vence;
 
   /// `false` = solo bandeja (informativo, sin nube).
