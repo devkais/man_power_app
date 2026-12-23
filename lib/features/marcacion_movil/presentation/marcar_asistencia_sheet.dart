@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/theme/tokens/app_spacing.dart';
 import '../../../core/widgets/widgets.dart';
 import '../../asistencias/public/domain.dart' show RegistrosPeriodo;
+import '../../auth/public/providers.dart';
 import '../domain/contexto_marcacion.dart';
 import 'envio_marcacion_view_model.dart';
 import 'marcacion_state.dart';
@@ -65,15 +66,20 @@ class _MarcarAsistenciaSheetState extends ConsumerState<MarcarAsistenciaSheet>
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     switch (state) {
+      // Con la app bloqueada se espera al desbloqueo (ver `build`).
       case AppLifecycleState.resumed:
-        _vm.alVolver();
-        _acusarTrasPintar();
+        if (!ref.read(appBloqueadaProvider)) _reanudar();
       case AppLifecycleState.hidden || AppLifecycleState.paused:
         _vm.alOcultar();
       // `inactive` es un diálogo del sistema (permiso, huella): se sigue.
       case AppLifecycleState.inactive || AppLifecycleState.detached:
         break;
     }
+  }
+
+  void _reanudar() {
+    _vm.alVolver();
+    _acusarTrasPintar();
   }
 
   // ── Qué se vio de verdad ────────────────────────────────────────────────
@@ -84,9 +90,11 @@ class _MarcarAsistenciaSheetState extends ConsumerState<MarcarAsistenciaSheet>
 
   /// Lo pintado cuenta como visto solo con la hoja abierta del todo: ni
   /// entrando, ni arrastrándola, ni cerrándose. Así un resultado que llega
-  /// mientras se cierra vuelve a salir al abrirla.
+  /// mientras se cierra vuelve a salir al abrirla. Tapada por el bloqueo de la
+  /// app tampoco se ve.
   void _acusarTrasPintar() => WidgetsBinding.instance.addPostFrameCallback((_) {
     if (!mounted) return;
+    if (ref.read(coberturaAccesoProvider) != CoberturaAcceso.ninguna) return;
     final ruta = _ruta;
     if (ruta != null && !(ruta.isCurrent && ruta.animation!.isCompleted)) {
       return;
@@ -119,6 +127,11 @@ class _MarcarAsistenciaSheetState extends ConsumerState<MarcarAsistenciaSheet>
 
   @override
   Widget build(BuildContext context) {
+    // Bloqueada es como en segundo plano: ni ubicación ni resultados vistos.
+    ref.listen(
+      appBloqueadaProvider,
+      (_, bloqueada) => bloqueada ? _vm.alOcultar() : _reanudar(),
+    );
     // Sin la ubicación: llega una por segundo y solo la dibujan su fila y el
     // botón.
     final estado = ref.watch(

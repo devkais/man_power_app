@@ -23,14 +23,12 @@ const centro = Geocerca(
 ContextoMarcacion contexto({
   bool habilitada = true,
   List<Geocerca> geocercas = const [centro],
-  BiometriaRequerida biometria = BiometriaRequerida.ninguna,
   Marcacion? ultima,
   DateTime? hora,
 }) => ContextoMarcacion(
   horaServidor: hora ?? inicio,
   habilitada: habilitada,
   geocercas: geocercas,
-  biometria: biometria,
   ultimaMarca: ultima,
 );
 
@@ -116,7 +114,6 @@ class RepositorioDoble implements MarcacionRepository {
 class TelefonoDoble
     implements
         ServicioFirma,
-        ServicioIntegridad,
         ServicioBiometria,
         ServicioUbicacion,
         RelojMarcacion {
@@ -134,10 +131,8 @@ class TelefonoDoble
   int posiciones = 0;
   final firmadas = <String>[];
   Object? falloFirma;
-  Object? falloToken;
   void Function()? alFirmar;
   void Function()? alVerificar;
-  void Function()? alPedirToken;
   double latitud = centro.latitud;
 
   UbicacionMarcacion posicion() => UbicacionMarcacion(
@@ -161,16 +156,6 @@ class TelefonoDoble
     // Base64, como la firma real: `firma001`, `firma002`…
     return 'firma${'${firmadas.length}'.padLeft(3, '0')}';
   }
-
-  @override
-  Future<String?> token(String cadenaFirmada) async {
-    alPedirToken?.call();
-    if (falloToken case final fallo?) throw fallo;
-    return 'token-${firmadas.length}';
-  }
-
-  @override
-  Future<void> preparar() async {}
 
   @override
   Future<ResultadoBiometria> verificar() async {

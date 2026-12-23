@@ -71,13 +71,18 @@ class EnvioMarcacionViewModel extends Notifier<EnvioMarcacion> {
         _esperarDescarte();
         state = PorConfirmar(intento);
         await comprobar();
+      case MarcacionNoRealizada(error: BiometriaCancelada()):
+        state = const SinEnviar();
       case MarcacionNoRealizada(:final error):
         state = EnvioFallido(error);
         // Un fallo del teléfono o de la red no cambia nada en el servidor.
         final delTelefono = switch (error) {
           SinRespuestaConcluyente() ||
           BiometriaNoVerificada() ||
+          BiometriaNoDisponible() ||
           BiometriaOcupada() ||
+          BiometriaBloqueada() ||
+          FalloBiometria() ||
           UbicacionNoDisponible() ||
           IdentidadPerdida() ||
           FalloPreparacion() => true,

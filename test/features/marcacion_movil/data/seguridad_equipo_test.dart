@@ -1,9 +1,7 @@
 import 'dart:convert';
 
-import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:man_power_app/core/platform/device_channel.dart';
-import 'package:man_power_app/core/platform/device_integrity.dart';
 import 'package:man_power_app/core/storage/installation_storage.dart';
 import 'package:man_power_app/features/marcacion_movil/data/seguridad_equipo.dart';
 import 'package:man_power_app/features/marcacion_movil/domain/resultado_marcacion.dart';
@@ -22,16 +20,7 @@ void main() {
     almacen = MemoryInstallationValueStore();
     storage = InstallationStorage(values: almacen, channel: canal);
     id = (await storage.ensureIdentity()).installationId;
-    seguridad = SeguridadEquipo(
-      storage: storage,
-      channel: canal,
-      integrity: DeviceIntegrity(
-        channel: canal,
-        storage: storage,
-        config: IntegrityConfig.real,
-        platform: TargetPlatform.android,
-      ),
-    );
+    seguridad = SeguridadEquipo(storage: storage, channel: canal);
     canal.calls.clear();
   });
 
@@ -84,22 +73,5 @@ void main() {
       throwsA(isA<IdentidadPerdida>()),
     );
     expect(almacen.values, isEmpty);
-  });
-
-  test('integridad disponible: token de Play Integrity', () async {
-    await seguridad.preparar();
-    expect(canal.prepareCalls, 1);
-    expect(await seguridad.token('cadena'), 'token-play-integrity');
-  });
-
-  test('un fallo de integridad no impide marcar', () async {
-    for (final codigo in [
-      DeviceErrorCode.integrityUnavailable,
-      DeviceErrorCode.internal,
-    ]) {
-      canal.integrityError = codigo;
-      await seguridad.preparar();
-      expect(await seguridad.token('cadena'), isNull);
-    }
   });
 }

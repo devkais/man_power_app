@@ -18,9 +18,9 @@ class PeticionMarcacion {
     required this.precisionMetros,
     required this.fechaHoraTelefono,
     required this.ubicacionSimulada,
-    required this.verificacionBiometrica,
   });
 
+  /// Solo después de verificar la huella o el rostro: el cuerpo lo declara.
   /// [fechaHoraDispositivo] es la hora REAL del teléfono, sin corregir: el
   /// servidor la usa para detectar relojes desfasados.
   factory PeticionMarcacion.preparar({
@@ -28,7 +28,6 @@ class PeticionMarcacion {
     required String installationId,
     required UbicacionMarcacion ubicacion,
     required DateTime fechaHoraDispositivo,
-    required bool biometriaVerificada,
   }) => PeticionMarcacion._(
     nonce: nonce,
     installationId: installationId,
@@ -37,7 +36,6 @@ class PeticionMarcacion {
     precisionMetros: ubicacion.precisionMetros,
     fechaHoraTelefono: _isoUtc(fechaHoraDispositivo),
     ubicacionSimulada: ubicacion.simulada,
-    verificacionBiometrica: biometriaVerificada ? 'LOCAL' : 'NINGUNA',
   );
 
   /// Exactamente 6 decimales y punto decimal en cualquier idioma
@@ -67,10 +65,8 @@ class PeticionMarcacion {
   final double precisionMetros;
   final String fechaHoraTelefono;
   final bool ubicacionSimulada;
-  final String verificacionBiometrica;
 
   /// Cadena UTF-8 que se firma: `nonce|latitud|longitud|fechaHoraTelefono`.
-  /// También es la base de la prueba de integridad.
   String get cadenaCanonica =>
       '$nonce|$latitudTexto|$longitudTexto|$fechaHoraTelefono';
 }
@@ -78,22 +74,16 @@ class PeticionMarcacion {
 /// Cuerpo de `POST /movil/marcaciones`: la petición firmada.
 @immutable
 class SolicitudMarcacion {
-  const SolicitudMarcacion({
-    required this.peticion,
-    required this.firma,
-    this.tokenIntegridad,
-  });
+  const SolicitudMarcacion({required this.peticion, required this.firma});
 
   final PeticionMarcacion peticion;
 
   /// Firma DER en base64 estándar.
   final String firma;
 
-  /// Android: token de Play Integrity; iOS: aserción de App Attest. Sin él la
-  /// marca queda pendiente.
-  final String? tokenIntegridad;
-
-  /// Solo los campos del contrato (el servidor rechaza los desconocidos). Las
+  /// Solo los campos del contrato (el servidor rechaza los desconocidos).
+  /// `verificacionBiometrica` es siempre `LOCAL`: sin huella o rostro no hay
+  /// envío. `tokenIntegridad`, opcional en el contrato, no se envía. Las
   /// coordenadas se leen del texto firmado: el número enviado, escrito con 6
   /// decimales, es ese mismo texto.
   Map<String, Object> toJson() => {
@@ -104,9 +94,7 @@ class SolicitudMarcacion {
     'precisionMetros': peticion.precisionMetros,
     'fechaHoraTelefono': peticion.fechaHoraTelefono,
     'ubicacionSimulada': peticion.ubicacionSimulada,
-    if (tokenIntegridad case final token? when token.isNotEmpty)
-      'tokenIntegridad': token,
-    'verificacionBiometrica': peticion.verificacionBiometrica,
+    'verificacionBiometrica': 'LOCAL',
     'firma': firma,
   };
 }

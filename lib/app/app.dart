@@ -8,6 +8,7 @@ import '../core/platform/native_appearance.dart';
 import '../core/theme/app_theme.dart';
 import '../core/theme/theme_mode_controller.dart';
 import '../core/theme/transition/theme_transition.dart';
+import 'acceso/cubierta_acceso.dart';
 import 'notifications/notification_navigation.dart';
 import 'router/app_router.dart';
 
@@ -63,7 +64,7 @@ class KaisApp extends ConsumerWidget {
         value: _barrasDelSistema(Theme.of(context).brightness),
         child: MediaQuery.withClampedTextScaling(
           maxScaleFactor: _maxTextScale,
-          child: child!,
+          child: CubiertaAcceso(child: child!),
         ),
       ),
     );

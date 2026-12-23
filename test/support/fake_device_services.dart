@@ -7,14 +7,10 @@ import 'package:man_power_app/features/marcacion_movil/domain/servicios_marcacio
 import 'package:man_power_app/features/marcacion_movil/domain/ubicacion_marcacion.dart';
 import 'package:man_power_app/features/marcacion_movil/presentation/marcacion_providers.dart';
 
-/// Sustituye GPS, biometría, firma e integridad en las pruebas de la pantalla
+/// Sustituye GPS, biometría y firma en las pruebas de la pantalla
 /// Marcar. Por defecto: en Sucursal Centro, con permiso y todo disponible.
 class FakeDeviceServices
-    implements
-        ServicioUbicacion,
-        ServicioBiometria,
-        ServicioFirma,
-        ServicioIntegridad {
+    implements ServicioUbicacion, ServicioBiometria, ServicioFirma {
   double latitud = -17.7833;
   double longitud = -63.1821;
   double precision = 10;
@@ -52,12 +48,10 @@ class FakeDeviceServices
   Completer<void>? esperaBiometria;
   int biometrias = 0;
 
+  /// El `installationId` con el que se marca.
+  String instalacion = '1b4e28ba-2fa1-4d3b-a3f5-000000000001';
   Completer<void>? esperaFirma;
   final firmadas = <String>[];
-  int preparaciones = 0;
-
-  /// `simulado-ok` para que el backend falso dé la marca por válida.
-  String? tokenIntegridad = 'simulado-ok';
 
   final ajustesAbiertos = <CausaUbicacion>[];
 
@@ -138,8 +132,7 @@ class FakeDeviceServices
   }
 
   @override
-  Future<String> installationId() async =>
-      '1b4e28ba-2fa1-4d3b-a3f5-000000000001';
+  Future<String> installationId() async => instalacion;
 
   @override
   Future<String> firmar(String cadena) async {
@@ -152,18 +145,11 @@ class FakeDeviceServices
   /// que es la misma cadena que se envía (`FakeMarcacion.firmaValida`).
   static String firmaDe(String cadena) => base64Encode(utf8.encode(cadena));
 
-  @override
-  Future<void> preparar() async => preparaciones++;
-
-  @override
-  Future<String?> token(String cadenaFirmada) async => tokenIntegridad;
-
   /// Los providers del equipo apuntando a este doble.
   List<Override> get overrides => [
     servicioUbicacionProvider.overrideWithValue(this),
     abrirAjustesUbicacionProvider.overrideWithValue(abrirAjustes),
     servicioBiometriaProvider.overrideWithValue(this),
     servicioFirmaProvider.overrideWithValue(this),
-    servicioIntegridadProvider.overrideWithValue(this),
   ];
 }

@@ -324,6 +324,24 @@ import
       );
     });
 
+    test('la biometría del sistema se usa solo desde core/platform', () {
+      const plugin = 'package:local_auth/local_auth.dart';
+      for (final origen in [
+        'features/x/data/a.dart',
+        'core/platform/device_channel.dart',
+      ]) {
+        expect(infringe(_biometriaCentralizada, origen, plugin), isTrue);
+      }
+      expect(
+        infringe(
+          _biometriaCentralizada,
+          'core/platform/local_biometrics.dart',
+          plugin,
+        ),
+        isFalse,
+      );
+    });
+
     test('una View no importa servicios nativos', () {
       const v = 'features/x/presentation/x_page.dart';
       expect(
@@ -703,6 +721,8 @@ const _exportsConShow = 'Los exports de public/ delimitan símbolos con show';
 const _vistaSinNativos =
     'Una View no importa servicios nativos (core/platform, plugins de '
     'ubicación o biometría)';
+const _biometriaCentralizada =
+    'Solo core/platform/local_biometrics.dart importa local_auth';
 const _authSoloPublica =
     'Auth se consume solo desde features/auth/public/ (también el router)';
 
@@ -781,6 +801,10 @@ final _reglas = <_Regla>[
   _Regla(_vistaSinNativos, (o, d) {
     return o.rol == _Rol.vista &&
         (d.startsWith('core/platform/') || _nativo(d));
+  }),
+  _Regla(_biometriaCentralizada, (o, d) {
+    return d.startsWith('package:local_auth') &&
+        o.partes.join('/') != 'core/platform/local_biometrics.dart';
   }),
   _Regla(_authSoloPublica, (o, d) {
     final destino = _Ubicacion(d);

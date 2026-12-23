@@ -22,7 +22,6 @@ void main() {
   RegistrarMarcacion caso() => RegistrarMarcacion(
     repositorio: repo,
     firma: telefono,
-    integridad: telefono,
     biometria: telefono,
     ubicacion: telefono,
     reloj: telefono,
@@ -47,7 +46,6 @@ void main() {
       expect(r.resultado.mensaje, 'mensaje del servidor');
       expect(repo.llamadas, ['contexto', 'desafio', 'registrar']);
       expect(repo.enviadas.single.firma, 'firma001');
-      expect(repo.enviadas.single.tokenIntegridad, 'token-1');
       expect(
         repo.enviadas.single.peticion.cadenaCanonica,
         telefono.firmadas.single,
@@ -75,7 +73,6 @@ void main() {
         b.peticion.cadenaCanonica,
       ]);
       expect(b.firma, 'firma002');
-      expect(b.tokenIntegridad, 'token-2');
       // La posición seguía siendo reciente.
       expect(telefono.posiciones, 0);
       expect(repo.llamadas, [
@@ -196,13 +193,10 @@ void main() {
     });
   }
 
-  test('el intervalo cuenta los diálogos y el GPS tras el contexto', () async {
-    // La biometría aparece al refrescar el contexto y tarda 50 s.
-    repo = RepositorioDoble(
-      actual: contexto(biometria: BiometriaRequerida.local),
-      respuestas: [const SinRespuestaConcluyente()],
-    );
-    telefono.alVerificar = () =>
+  test('el intervalo cuenta todo lo que tarda tras el contexto', () async {
+    // El desafío tarda 50 s en llegar.
+    repo = RepositorioDoble(respuestas: [const SinRespuestaConcluyente()]);
+    repo.alDesafiar = () =>
         telefono.dispositivo = inicio.add(const Duration(seconds: 50));
     repo.alEnviar = () =>
         telefono.dispositivo = inicio.add(const Duration(seconds: 80));
@@ -267,10 +261,7 @@ void main() {
 
   test('cambio de sesión durante la biometría: no usa la red', () async {
     telefono.alVerificar = () => sesion = 'sesion-2';
-    expect(
-      await marcar(contexto(biometria: BiometriaRequerida.local)),
-      isA<MarcacionDescartada>(),
-    );
+    expect(await marcar(), isA<MarcacionDescartada>());
     expect(repo.llamadas, isEmpty);
   });
 
@@ -278,12 +269,6 @@ void main() {
     repo.alDesafiar = () => sesion = 'sesion-2';
     expect(await marcar(), isA<MarcacionDescartada>());
     expect(telefono.firmadas, isEmpty);
-    expect(repo.enviadas, isEmpty);
-  });
-
-  test('cambio de sesión durante la integridad: no se envía', () async {
-    telefono.alPedirToken = () => sesion = 'sesion-2';
-    expect(await marcar(), isA<MarcacionDescartada>());
     expect(repo.enviadas, isEmpty);
   });
 
@@ -297,12 +282,6 @@ void main() {
     telefono.falloFirma = Exception('llave');
     expect(await error(), isA<FalloPreparacion>());
     expect(repo.enviadas, isEmpty);
-  });
-
-  test('fallo de la integridad: se envía sin token, a revisión', () async {
-    telefono.falloToken = Exception('Play');
-    expect(await marcar(), isA<MarcacionRegistrada>());
-    expect(repo.enviadas.single.tokenIntegridad, isNull);
   });
 
   test(
@@ -348,6 +327,7 @@ void main() {
     telefono.latitud = centro.latitud + 0.01;
     expect(await error(), isA<FueraDeRadio>());
     expect(repo.llamadas, isEmpty);
+    expect(telefono.biometrias, 0, reason: 'no se molesta al empleado');
   });
 
   test('el contexto cambió con la pantalla abierta: se revalida', () async {
@@ -358,78 +338,79 @@ void main() {
     expect(repo.llamadas, ['contexto', 'contexto']);
   });
 
-  test('biometría exigida: una sola verificación y se declara', () async {
-    repo.actual = contexto(biometria: BiometriaRequerida.local);
-    await marcar(contexto(biometria: BiometriaRequerida.local));
+  test('una sola verificación por pulsación, antes de usar la red', () async {
+    telefono.alVerificar = () => expect(repo.llamadas, isEmpty);
+    expect(await marcar(), isA<MarcacionRegistrada>());
     expect(telefono.biometrias, 1);
-    expect(repo.enviadas.single.peticion.verificacionBiometrica, 'LOCAL');
-  });
-
-  test('biometría que aparece al refrescar el contexto', () async {
-    repo.actual = contexto(biometria: BiometriaRequerida.local);
-    await marcar();
-    expect(telefono.biometrias, 1);
-    expect(repo.enviadas.single.peticion.verificacionBiometrica, 'LOCAL');
-  });
-
-  test('biometría cancelada: no pide desafío', () async {
-    telefono.biometriaDa = ResultadoBiometria.cancelada;
-    expect(
-      await error(contexto(biometria: BiometriaRequerida.local)),
-      isA<BiometriaNoVerificada>(),
-    );
-    expect(repo.llamadas, isEmpty);
   });
 
   test(
-    'biometría ocupada: no envía nada y el siguiente intento sirve',
+    'desafío vencido: el reintento aprovecha la misma verificación',
     () async {
-      final exigida = contexto(biometria: BiometriaRequerida.local);
-      repo.actual = exigida;
-      telefono.biometriaDa = ResultadoBiometria.temporalmenteIndisponible;
-      final e = await error(exigida);
-      expect(e, isA<BiometriaOcupada>());
-      expect(e.message, 'La biometría está ocupada.');
-      expect(repo.llamadas, isEmpty);
-
-      telefono.biometriaDa = ResultadoBiometria.verificada;
-      expect(await marcar(exigida), isA<MarcacionRegistrada>());
-      expect(repo.enviadas.single.peticion.verificacionBiometrica, 'LOCAL');
+      repo = RepositorioDoble(
+        respuestas: [const NonceUsadoOVencido(), resultado(EstadoMarca.valida)],
+      );
+      expect(await marcar(), isA<MarcacionRegistrada>());
+      expect(repo.enviadas, hasLength(2));
+      expect(telefono.biometrias, 1);
     },
   );
 
+  test('cada marca exige su propia verificación', () async {
+    repo = RepositorioDoble(
+      respuestas: [
+        resultado(EstadoMarca.valida),
+        resultado(EstadoMarca.valida),
+      ],
+    );
+    final registrar = caso();
+    await registrar(contexto: contexto());
+    await registrar(contexto: contexto());
+    expect(repo.enviadas, hasLength(2));
+    expect(telefono.biometrias, 2);
+  });
+
+  test(
+    'app suspendida a mitad: la verificación caduca y no se envía',
+    () async {
+      repo.alDesafiar = () => telefono.dispositivo = telefono.dispositivo.add(
+        vigenciaVerificacion + const Duration(seconds: 1),
+      );
+      expect(await error(), isA<BiometriaNoVerificada>());
+      expect(repo.enviadas, isEmpty);
+    },
+  );
+
+  for (final (biometria, tipo) in [
+    (ResultadoBiometria.cancelada, isA<BiometriaCancelada>()),
+    (ResultadoBiometria.noReconocida, isA<BiometriaNoVerificada>()),
+    (ResultadoBiometria.noDisponible, isA<BiometriaNoDisponible>()),
+    (ResultadoBiometria.ocupada, isA<BiometriaOcupada>()),
+    (ResultadoBiometria.bloqueada, isA<BiometriaBloqueada>()),
+  ]) {
+    test('biometría ${biometria.name}: no usa la red y el siguiente intento '
+        'sirve', () async {
+      telefono.biometriaDa = biometria;
+      expect(await error(), tipo);
+      expect(repo.llamadas, isEmpty);
+
+      telefono.biometriaDa = ResultadoBiometria.verificada;
+      expect(await marcar(), isA<MarcacionRegistrada>());
+      expect(repo.enviadas, hasLength(1));
+    });
+  }
+
   test('fallo técnico de la biometría: no envía nada', () async {
-    telefono.falloBiometria = const FalloPreparacion();
-    expect(
-      await error(contexto(biometria: BiometriaRequerida.local)),
-      isA<FalloPreparacion>(),
-    );
+    telefono.falloBiometria = const FalloBiometria();
+    final e = await error();
+    expect(e.message, 'No pudimos iniciar la verificación.');
     expect(repo.llamadas, isEmpty);
-  });
-
-  test('teléfono sin biometría: se envía y se declara NINGUNA', () async {
-    telefono.biometriaDa = ResultadoBiometria.noDisponible;
-    repo.actual = contexto(biometria: BiometriaRequerida.local);
-    expect(
-      await marcar(contexto(biometria: BiometriaRequerida.local)),
-      isA<MarcacionRegistrada>(),
-    );
-    expect(telefono.biometrias, 1);
-    expect(repo.enviadas.single.peticion.verificacionBiometrica, 'NINGUNA');
-  });
-
-  test('requisito biométrico desconocido: también se verifica', () async {
-    repo.actual = contexto(biometria: BiometriaRequerida.desconocida);
-    await marcar();
-    expect(telefono.biometrias, 1);
-    expect(repo.enviadas.single.peticion.verificacionBiometrica, 'LOCAL');
   });
 
   test('posición envejecida tras el diálogo: se pide otra', () async {
     telefono.alVerificar = () =>
         telefono.dispositivo = inicio.add(const Duration(minutes: 1));
-    repo.actual = contexto(biometria: BiometriaRequerida.local);
-    await marcar(contexto(biometria: BiometriaRequerida.local));
+    await marcar();
     expect(telefono.posiciones, 1);
     expect(
       repo.enviadas.single.peticion.fechaHoraTelefono,

@@ -1,27 +1,8 @@
 import 'package:flutter/foundation.dart';
 
-/// Un mismo momento leído en los dos relojes del teléfono.
-///
-/// Ninguno basta por separado: el de pared salta si el usuario cambia la hora
-/// y el monotónico puede detenerse mientras el teléfono duerme.
-@immutable
-class MomentoTelefono {
-  const MomentoTelefono({required this.utc, required this.monotonico});
+import '../../../core/utils/momento_telefono.dart';
 
-  /// Hora real del teléfono, sin corregir.
-  final DateTime utc;
-
-  /// Lectura de un cronómetro que nunca retrocede.
-  final Duration monotonico;
-
-  /// Tiempo hasta [posterior] según el reloj que más avanzó: ante un cambio de
-  /// hora o una suspensión sobreestima, nunca se queda corto.
-  Duration tiempoHasta(MomentoTelefono posterior) {
-    final pared = posterior.utc.difference(utc).abs();
-    final crono = posterior.monotonico - monotonico;
-    return pared > crono ? pared : crono;
-  }
-}
+export '../../../core/utils/momento_telefono.dart' show MomentoTelefono;
 
 /// Motivos por los que una posición no sirve para marcar.
 enum ProblemaUbicacion { coordenadasInvalidas, precisionInvalida, antigua }

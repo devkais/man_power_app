@@ -60,10 +60,8 @@ void main() {
       installationId: _equipo,
       ubicacion: TelefonoDoble().posicion(),
       fechaHoraDispositivo: backend.reloj.nowUtc,
-      biometriaVerificada: false,
     ),
     firma: 'ZmlybWE=',
-    tokenIntegridad: 'simulado-ok',
   );
 
   Future<RegistrarMarcacion> caso() async {
@@ -71,7 +69,6 @@ void main() {
     return RegistrarMarcacion(
       repositorio: repositorio,
       firma: telefono,
-      integridad: telefono,
       biometria: telefono,
       ubicacion: telefono,
       reloj: telefono,

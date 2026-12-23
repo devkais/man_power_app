@@ -15,6 +15,7 @@ import '../domain/auth_repository.dart';
 import '../domain/politica_sesion.dart';
 import '../domain/registro_equipo.dart';
 import '../domain/usuario.dart';
+import 'acceso_biometrico_view_model.dart';
 import 'auth_providers.dart';
 
 final authRepositoryProvider = Provider<AuthRepository>(
@@ -38,6 +39,9 @@ final equipoRepositoryProvider = Provider<EquipoRepository>(
 /// guardado se conserva y el splash ofrece reintentar ([omitirRestauracion]
 /// lleva al login).
 ///
+/// Con el acceso biométrico activo, el token guardado no se lee hasta que
+/// [AccesoBiometricoViewModel] lo autoriza.
+///
 /// El token, su identidad lógica y su almacenamiento los administra
 /// [SessionTokenController]; aquí solo se decide el flujo y se publica el
 /// usuario. Cada operación comprueba, tras cada espera, que no haya empezado
@@ -45,6 +49,8 @@ final equipoRepositoryProvider = Provider<EquipoRepository>(
 class AuthViewModel extends AsyncNotifier<Usuario?> {
   AuthRepository get _repo => ref.read(authRepositoryProvider);
   SessionTokenController get _sesion => ref.read(sessionTokenProvider.notifier);
+  AccesoBiometricoViewModel get _acceso =>
+      ref.read(accesoBiometricoProvider.notifier);
 
   /// Número de la última operación de entrada o salida iniciada.
   int _operacion = 0;
@@ -64,6 +70,8 @@ class AuthViewModel extends AsyncNotifier<Usuario?> {
     });
 
     final operacion = ++_operacion;
+    if (!await _acceso.autorizarRestauracion()) return null;
+    if (operacion != _operacion) return null;
     final token = await _sesion.restaurar();
     if (token == null || operacion != _operacion) return null;
     try {
@@ -72,6 +80,7 @@ class AuthViewModel extends AsyncNotifier<Usuario?> {
         return null;
       }
       _porRenovar = true;
+      _acceso.alRestaurar(usuario.id);
       return usuario;
     } on SessionChangedException {
       return null;
@@ -104,6 +113,17 @@ class AuthViewModel extends AsyncNotifier<Usuario?> {
   void omitirRestauracion() {
     _operacion++;
     state = const AsyncData(null);
+  }
+
+  /// «Usar contraseña» en el desbloqueo: lleva al login sin cerrar la sesión en
+  /// el servidor. El token guardado se conserva hasta el próximo login, así que
+  /// al reabrir la app se vuelve a pedir la huella o el rostro.
+  void usarContrasena() {
+    if (_acceso.abandonarArranque()) return;
+    _operacion++;
+    ref.read(motivoCierreSesionProvider.notifier).olvidar();
+    state = const AsyncData(null);
+    _sesion.suspender();
   }
 
   /// La persona abandonó el login en curso («Cambiar cuenta»): su
@@ -238,6 +258,7 @@ class AuthViewModel extends AsyncNotifier<Usuario?> {
         ref.read(sessionTokenProvider) != sesion.accessToken) {
       throw const SessionChangedException();
     }
+    _acceso.alIngresar(usuario.id);
     state = AsyncData(usuario);
   }
 
@@ -249,6 +270,7 @@ class AuthViewModel extends AsyncNotifier<Usuario?> {
     final token = ref.read(sessionTokenProvider);
     ref.read(motivoCierreSesionProvider.notifier).olvidar();
     state = const AsyncData(null);
+    _acceso.alCerrarSesion();
     final cierre = _cerrarLocal();
     // Un fallo o una espera de las notificaciones (p. ej. el diálogo de
     // permiso) no retrasa ni impide el resto del cierre.

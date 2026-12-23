@@ -211,15 +211,39 @@ final class UbicacionNoDisponible extends ErrorMarcacion {
   final List<ProblemaUbicacion> problemas;
 }
 
-/// Se pidió la huella o el rostro y el empleado canceló o no coincidió.
+/// El empleado cerró el diálogo: la hoja vuelve a como estaba, sin avisos.
+final class BiometriaCancelada extends ErrorMarcacion {
+  const BiometriaCancelada() : super('Cancelaste la verificación.');
+}
+
+/// La huella o el rostro no coincidió, o la verificación ya no es reciente.
 final class BiometriaNoVerificada extends ErrorMarcacion {
   const BiometriaNoVerificada()
     : super('Confirma tu huella o rostro para marcar.');
 }
 
-/// El sensor no está disponible en este momento: se puede volver a intentar.
+/// Un solo mensaje para sin sensor, sin registro o permiso negado: iOS no los
+/// distingue.
+final class BiometriaNoDisponible extends ErrorMarcacion {
+  const BiometriaNoDisponible()
+    : super('Activa la huella o el rostro en Ajustes para marcar.');
+}
+
 final class BiometriaOcupada extends ErrorMarcacion {
-  const BiometriaOcupada() : super('La biometría está ocupada.');
+  const BiometriaOcupada() : super('Sensor ocupado. Inténtalo de nuevo.');
+}
+
+final class BiometriaBloqueada extends ErrorMarcacion {
+  const BiometriaBloqueada()
+    : super('Biometría bloqueada. Desbloquea el celular e inténtalo de nuevo.');
+}
+
+/// Fallo técnico: el diálogo de huella o rostro no se pudo abrir.
+final class FalloBiometria extends ErrorMarcacion {
+  const FalloBiometria([this.causa])
+    : super('No pudimos iniciar la verificación.');
+
+  final Object? causa;
 }
 
 /// La llave o el identificador de este celular ya no existen. El siguiente

@@ -102,8 +102,9 @@ class IntegrityConfig {
   bool get isSimulated => mode == IntegrityMode.simulated;
 }
 
-/// Pruebas de integridad del equipo: `tokenIntegridad` de la marcación y
-/// `atestacionIntegridad` del login.
+/// Pruebas de integridad del equipo: `atestacionIntegridad` del login y
+/// `tokenIntegridad` de la marcación. Este último ([prepare] y [tokenFor]) está
+/// en pausa: las marcas no lo envían (README → 8.4).
 ///
 /// Un fallo de integridad en el cliente nunca es un veredicto: sin token el
 /// servidor deja la marca `PENDIENTE` (`INTEGRIDAD_NO_DISPONIBLE`) y sin

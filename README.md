@@ -70,6 +70,8 @@ funcionalidades. Léelo antes de implementar algo nuevo.
 - El celular (`installationId`), la sesión (`sesionId`) y el `accessToken` son
   identidades distintas: renovar el token conserva la sesión y cerrarla
   conserva la identidad del celular.
+- Bloquear KAIS no es cerrar sesión, y desbloquearla no autoriza una marca: ver
+  [Reglas biométricas permanentes](#55-reglas-biométricas-permanentes).
 - Colores, tipografía, espaciados y componentes salen del sistema de diseño,
   y toda pantalla sigue sus [seis reglas](#7-sistema-de-diseño).
 - Las [reglas permanentes](#54-reglas-permanentes) de sesión, hora, marcación
@@ -95,12 +97,12 @@ e informa qué cambiaste, qué comprobaste y qué quedó sin comprobar.
 
 | Módulo | Qué hace |
 |---|---|
-| `auth` | Login con el celular registrado (pendiente, bloqueado, intentos), restaurar (`/auth/me`) y renovar la sesión, y salir |
+| `auth` | Login con el celular registrado (pendiente, bloqueado, intentos), restaurar (`/auth/me`) y renovar la sesión, acceso opcional con huella o rostro ([6.9](#69-acceso-con-huella-o-rostro)), y salir |
 | `inicio` | Resumen: jornada de hoy, vacaciones y asistencias recientes |
 | `asistencias` | Resumen del mes, jornadas por tramos y marcaciones del reloj y del celular, con su estado y la jornada de hoy en vivo |
 | `marcacion_movil` | Hoja para marcar la asistencia desde el celular: ubicación y sucursal más cercana, huella o rostro y resultado ([6.8](#68-marcación-móvil-reglas-del-dominio)). Se abre desde Inicio, Asistencias y los recordatorios de jornada |
 | `vacaciones` | Saldo, solicitudes, detalle, solicitar, editar, reprogramar y anular |
-| `perfil` | Datos del empleado, apariencia, recordatorios, mascota y cuenta |
+| `perfil` | Datos del empleado, preferencias (acceso con huella o rostro y modo oscuro), recordatorios, mascota y cuenta |
 | `avisos` | Bandeja de avisos y mascota flotante |
 | `actualizacion` | Busca, descarga e instala versiones nuevas (solo Android) |
 
@@ -135,17 +137,23 @@ flutter run --dart-define-from-file=.env --dart-define=AVISOS_DEMO=true
 Sin esa bandera no se muestra ningún aviso simulado.
 
 **Marcar desde el celular** necesita un teléfono real: ubicación precisa
-concedida «mientras se usa la app», GPS encendido y, si el contexto pide
-biometría, huella o rostro registrados. La app no pide ubicación en segundo
+concedida «mientras se usa la app», GPS encendido y huella o rostro
+registrados: sin ellos no se puede marcar. La app no pide ubicación en segundo
 plano (ver [8.3](#83-integraciones-nativas)).
 
-**Integridad del equipo.** Por defecto la app usa la integración real (Play
-Integrity en Android, App Attest en iOS). Opciones de compilación
+**El acceso con huella o rostro** también necesita un teléfono con huella o
+rostro registrados. En iPhone, si se negó el permiso de Face ID, se activa en
+Ajustes → KAIS.
+
+**Integridad del equipo.** Decisión del 23/12/2026: las marcas **no** llevan
+`tokenIntegridad` (Android se distribuye por GitHub, no por Play Store; iOS va
+igual por ahora). El código sigue disponible y el login de iOS todavía envía su
+atestación ([8.4](#84-identidad-e-integridad-del-equipo)). Opciones de compilación
 (`--dart-define`, también válidas dentro del `.env`):
 
 | Variable | Uso |
 |---|---|
-| `GOOGLE_CLOUD_PROJECT_NUMBER` | Android: número del proyecto de Google Cloud vinculado en Play Console. Gradle lo copia al manifiesto (`app/build.gradle.kts`). Sin él, la integridad queda *no disponible* y la marca va sin token (el servidor la deja `PENDIENTE`). |
+| `GOOGLE_CLOUD_PROJECT_NUMBER` | Android: número del proyecto de Google Cloud vinculado en Play Console. Gradle lo copia al manifiesto (`app/build.gradle.kts`). Hoy no hace falta: solo lo usaría el token de las marcas. |
 | `INTEGRITY_SIMULATED=true` | Envía `simulado-ok` en lugar del token real. Solo contra un servidor de pruebas con `INTEGRIDAD_MODO=simulado`. |
 | `APP_ENVIRONMENT=pruebas` | Entorno autorizado. La simulación exige exactamente este valor. |
 | `INTEGRITY_SIMULATED_HOST` | Host del servidor de pruebas. Debe ser igual al host de `API_BASE_URL`. |
@@ -215,6 +223,7 @@ man_power_app/
 │   ├── main.dart            Arranque: preferencias, AppInfo y ProviderScope
 │   ├── app/                 Composición de la app
 │   │   ├── app.dart         MaterialApp, temas, idioma, escala de texto
+│   │   ├── acceso/          Cubierta que tapa la app bloqueada o fuera de primer plano
 │   │   ├── bootstrap.dart   Overrides de arranque (preferencias, .env, avisos)
 │   │   ├── avisos/          Registro de fuentes de avisos y sus acciones
 │   │   ├── router/          Rutas, pestañas (app_destinations) y guardas de sesión
@@ -227,12 +236,12 @@ man_power_app/
 │   │   ├── extensions/      context.colors, context.text, context.kais…
 │   │   ├── network/         ApiClient, transporte HTTP, errores y reintentos, sesión
 │   │   ├── notifications/   Notificaciones locales e ids reservados
-│   │   ├── platform/        Canales nativos (apariencia en iOS, identidad e integridad)
+│   │   ├── platform/        Canales nativos (apariencia en iOS, identidad e integridad) y biometría
 │   │   ├── storage/         Preferencias y token (almacenamiento seguro)
 │   │   ├── theme/           Tema, tipografía, colores KAIS
 │   │   │   ├── tokens/      Paleta, espaciado, radios y animación
 │   │   │   └── transition/  Transición líquida de tema
-│   │   ├── utils/           BusinessClock y ServerClock, días hábiles, formatos, JSON
+│   │   ├── utils/           BusinessClock y ServerClock, MomentoTelefono, días hábiles, formatos, JSON
 │   │   └── widgets/         Componentes del sistema de diseño
 │   ├── shared/              Compartido entre módulos
 │   │   ├── domain/          Contrato de avisos y tonos de estado
@@ -280,6 +289,13 @@ obligación.
 main.dart ──► SharedPreferences + AppInfo ──► ProviderScope(overrides, retry)
     │
     ▼
+¿Acceso con huella o rostro activado y token guardado?
+    ├── sí ──► DesbloqueoPage (todavía no se lee el token ni se usa la red)
+    │             ├── verificada ──► sigue abajo
+    │             └── «Usar contraseña» ──► LoginPage
+    └── no
+    │
+    ▼
 SplashPage (restaura el token guardado y lo valida con /auth/me;
             MainShell lo renueva con /auth/refresh)
     │
@@ -299,6 +315,9 @@ SplashPage (restaura el token guardado y lo valida con /auth/me;
 - [`app_router.dart`](lib/app/router/app_router.dart) redirige según la
   sesión: mientras se restaura, o si no se pudo comprobar (sin red, 5xx), se
   queda en el splash; sin sesión, al login.
+- [`CubiertaAcceso`](lib/app/acceso/cubierta_acceso.dart) envuelve al navegador
+  en el `builder` de `MaterialApp.router` y dibuja `DesbloqueoPage` o el logo por
+  encima de todo ([6.9](#69-acceso-con-huella-o-rostro)). No es una ruta.
 - [`MainShell`](lib/app/shell/main_shell.dart) activa los coordinadores de
   la sesión (renovación, recordatorios, avisos de vacaciones y de
   actualización), busca una versión nueva y entrega al coordinador de
@@ -461,7 +480,9 @@ Ejemplos: [`renovacion_sesion_sync.dart`](lib/features/auth/presentation/renovac
 [`recordatorios_sync.dart`](lib/features/perfil/presentation/recordatorios_sync.dart),
 [`anunciar_vacaciones.dart`](lib/app/avisos/anunciar_vacaciones.dart),
 [`anunciar_actualizacion.dart`](lib/app/avisos/anunciar_actualizacion.dart),
-[`fuentes_de_avisos.dart`](lib/app/avisos/fuentes_de_avisos.dart).
+[`fuentes_de_avisos.dart`](lib/app/avisos/fuentes_de_avisos.dart),
+[`cubierta_acceso.dart`](lib/app/acceso/cubierta_acceso.dart) (entrega el ciclo
+de vida al acceso biométrico antes que a cualquier pantalla).
 
 **Cuando `shared/` necesita datos o acciones de los módulos**, declara un
 provider con lo que necesita y `app/` lo conecta en `appOverrides`; `shared/`
@@ -521,9 +542,11 @@ importan directamente hasta que necesiten su propio `public/`.
 `auth/public/` expone `Usuario`, `RolUsuario`, `PermisoVacaciones` y
 `MotivoCierreSesion` (`domain.dart`); `authViewModelProvider`,
 `usuarioActualProvider`, `motivoCierreSesionProvider`,
-`manejadorErroresSesionProvider`, `esperarRenovacionProvider` y
-`renovacionSesionSyncProvider` (`providers.dart`); y `LoginPage`, `SplashPage`
-y `AvisoSinEmpleado` (`ui.dart`). El token almacenado, la contraseña, el repositorio
+`manejadorErroresSesionProvider`, `esperarRenovacionProvider`,
+`renovacionSesionSyncProvider`, `accesoBiometricoProvider`,
+`coberturaAccesoProvider` y `appBloqueadaProvider` (`providers.dart`); y
+`LoginPage`, `SplashPage`, `DesbloqueoPage`, `FilaAccesoBiometrico`,
+`showActivarAccesoSheet` y `AvisoSinEmpleado` (`ui.dart`). El token almacenado, la contraseña, el repositorio
 concreto y el estado del formulario no se exponen.
 
 ### 5.2. Niveles de las reglas
@@ -562,6 +585,7 @@ regla de nombres. En la lógica, además, se buscan los símbolos
 | Un ViewModel o provider no importa `public/ui.dart` | 🧪 |
 | `domain/` no importa `core/platform`, `core/network`, `core/storage` ni plugins de ubicación, biometría o almacenamiento | 🧪 |
 | Una View no importa `core/platform` ni plugins de ubicación o biometría | 🧪 |
+| Solo `core/platform/local_biometrics.dart` importa `local_auth` | 🧪 |
 | `domain/` no usa canales nativos (`package:flutter/services.dart`) | 🧪 |
 | `lib/` no importa código de pruebas: las simulaciones viven en `test/` | 🧪 |
 | Las reglas anteriores detectan una infracción (casos negativos con código de ejemplo en memoria) | 🧪 |
@@ -618,6 +642,22 @@ Protegen la escalabilidad y la privacidad. Las de arquitectura son las de 4 y
 - Las simulaciones (integridad, avisos de demostración, backend falso) quedan
   aisladas: se activan a propósito o viven en `test/`.
 - Cada regla y cada modelo existen una sola vez.
+
+### 5.5. Reglas biométricas permanentes
+
+| Situación | Regla |
+|---|---|
+| Marcar asistencia | Huella o rostro **siempre**, en cada pulsación, aunque la app se acabe de desbloquear |
+| Abrir KAIS desde cero | Se verifica, si el acceso está activado |
+| Volver antes de 15 minutos | Se entra directo; fuera de primer plano el contenido está tapado |
+| Volver tras 15 minutos o más | Se desbloquea |
+| Bloquear KAIS | Conserva la sesión, los borradores y los recordatorios |
+| Cerrar sesión | Elimina el token y el acceso con huella o rostro |
+| Renovar la sesión | Solo `renovacionSesionSyncProvider`; desbloquear no renueva ni llama al servidor por su cuenta |
+| Entra otro empleado | Se elimina la asociación del anterior |
+
+La verificación es siempre del teléfono, sin PIN ni patrón. La app no guarda
+huellas, rostros ni contraseñas, y nunca guarda que «ya está desbloqueada».
 
 ---
 
@@ -687,6 +727,7 @@ transversal o infraestructura, es un `Controller` (en `core/`, siempre
   | Operación | `sesionId` | Token |
   |---|---|---|
   | `iniciar` (login) | Nueva, aunque entre el mismo usuario | Se guarda |
+  | `haySesionGuardada` (arranque con acceso biométrico) | No cambia | No se entrega: solo dice si existe (completa antes un borrado pendiente) |
   | `restaurar` (arranque) | Nueva (sesión restaurada) | Se recupera del almacenamiento |
   | `renovar` | **Se conserva** | Se sustituye |
   | `expirar` / `cerrar` | Finaliza | Se borra (ver «Restauración bloqueada») |
@@ -769,6 +810,9 @@ transversal o infraestructura, es un `Controller` (en `core/`, siempre
   con el token de la sesión cerrada (`bearer`), sin pasar por la política. El
   borrado del token guardado se intenta dos veces, y ningún fallo del almacén
   o del servidor impide salir.
+- **Bloqueo local.** `AccesoBiometricoViewModel` no gestiona sesiones:
+  `AuthViewModel` le pregunta antes de restaurar y le avisa quién entró o salió;
+  al revés nunca, para no crear un ciclo ([6.9](#69-acceso-con-huella-o-rostro)).
 - Diferenciar "sin datos" de "error al cargar": un error nunca se muestra como
   lista vacía o saldo cero.
 - Las *Mutations* de Riverpod son experimentales: no se usan por ahora.
@@ -936,7 +980,10 @@ Integrity `com.google.android.play:integrity`, App Attest), sin plugins de
 terceros, detrás del canal `kais/device`.
 
 `local_auth` (con `local_auth_android` y `local_auth_darwin`, para los textos
-del diálogo en español) pide la huella o el rostro al marcar.
+del diálogo en español) pide la huella o el rostro. Solo lo usa
+[`LocalBiometrics`](lib/core/platform/local_biometrics.dart), siempre con
+`biometricOnly` (nunca PIN ni patrón); cada módulo lo adapta en su `data/`:
+`BiometriaEquipo` para marcar y `VerificadorEquipo` para entrar.
 
 La ubicación **no** usa `geolocator`: se revisó la versión 14.2.0 y en Android
 solo entrega la hora del GPS de cada posición (`Location.getTime()`), no
@@ -1050,8 +1097,8 @@ como contratos, que implementa
 |---|---|---|
 | `ApiMarcacionRepository` | `MarcacionRepository` | Traduce `ApiException` con `ErrorMarcacion.desdeRespuesta`; sin red, `SinRespuestaConcluyente.sinRed()`; un `201` ilegible es incierto. Entrega `horaServidor` y lo que tardó el contexto (cronómetro y hora del teléfono, para descartar una suspensión a mitad) a quien sincroniza el reloj |
 | `UbicacionEquipo` | `ServicioUbicacion` | Canal `kais/ubicacion`. `estadoPermiso()` consulta sin preguntar; solo `pedirPermiso()` abre el diálogo del sistema. El GPS se enciende solo mientras se observa u obtiene. `obtenerPosicion()` descarta lecturas de más de 10 s, espera hasta 4 s a mejorar de 20 m y termina a los 15 s. `abrirAjustes(causa)` |
-| `BiometriaEquipo` | `ServicioBiometria` | Solo huella o rostro (sin PIN). Sin sensor, sin registro o con error del dispositivo: `noDisponible`; sensor ocupado: `temporalmenteIndisponible`; cancelar, agotar el tiempo, bloquear el sensor u otra verificación en curso: `cancelada`. Sin la parte nativa del plugin lanza `FalloPreparacion`. No consulta antes los registrados: iOS responde «ninguno» también con el sensor bloqueado |
-| `SeguridadEquipo` | `ServicioFirma`, `ServicioIntegridad` | Usa la identidad registrada en el login y **nunca** la crea ni la regenera: llave o id perdidos → `IdentidadPerdida`, que avisa que el siguiente login registra **otro celular** y RRHH debe aprobarlo. `FirmaInvalida` es solo la del servidor. La integridad pasa por `DeviceIntegrity` y sus fallos no impiden marcar |
+| `BiometriaEquipo` | `ServicioBiometria` | Adapta `LocalBiometrics` (`core/platform/`): solo huella o rostro, sin PIN. Sin sensor, sin registro, permiso negado o error del dispositivo: `noDisponible` (iOS no distingue un permiso negado); en uso: `ocupada`; demasiados fallos: `bloqueada`; no coincide o se agota el tiempo: `noReconocida`; cerrar el diálogo: `cancelada`. Si no se puede iniciar lanza `FalloBiometria`. No consulta antes los registrados: iOS responde «ninguno» también con el sensor bloqueado |
+| `SeguridadEquipo` | `ServicioFirma` | Usa la identidad registrada en el login y **nunca** la crea ni la regenera: llave o id perdidos → `IdentidadPerdida`, que avisa que el siguiente login registra **otro celular** y RRHH debe aprobarlo. `FirmaInvalida` es solo la del servidor |
 
 Permisos de ubicación: las lecturas (`observar()`, `obtenerPosicion()`) nunca
 preguntan; sin permiso fallan con su causa. `permisoDenegado` al consultar
@@ -1074,19 +1121,28 @@ descarta. No se registran coordenadas, firmas ni tokens.
   según el reloj del teléfono que más avanzó (`MomentoTelefono`: hora y
   cronómetro). No se compara la hora del GPS con la del teléfono: con el
   teléfono desfasado ninguna serviría.
-- **Envío** (`RegistrarMarcacion`): refresca el contexto justo antes del
-  desafío, verifica biometría si se pide, prepara cada envío una sola vez
+- **Envío** (`RegistrarMarcacion`): revisa la posición, pide la huella o el
+  rostro, refresca el contexto justo antes del desafío, prepara cada envío una
+  sola vez
   (`toStringAsFixed(6)`, punto decimal en cualquier idioma; hora real del
   teléfono en UTC) y firma `nonce|latitud|longitud|fechaHoraTelefono`. Si el
   desafío venció (lo dice `NONCE_USADO_O_VENCIDO` o la hora del servidor antes
   de enviar) repite una sola vez con otro desafío, la hora de ese momento y una
   posición que siga siendo reciente. Los errores HTTP se traducen con
   `ErrorMarcacion.desdeRespuesta`.
-- **Biometría e integridad:** cancelar la huella o el rostro detiene la marca;
-  si el teléfono no los tiene, se envía declarando `NINGUNA`. Un fallo de la
-  integridad se envía sin token. En ambos casos el servidor la deja en revisión.
-  Con el sensor ocupado (`BiometriaOcupada`) o un fallo técnico del plugin no se
-  envía nada y se puede volver a pulsar «Marcar asistencia».
+- **Biometría obligatoria:** cada pulsación de «Marcar asistencia» exige huella
+  o rostro, aunque el contexto diga `biometriaRequerida: NINGUNA` (la app no lee
+  ese campo). Sin verificación no se envía **nada**: ni siquiera se usa la red.
+  Por eso el cuerpo declara siempre `verificacionBiometrica: LOCAL`. La
+  verificación sirve para una sola pulsación, incluido su reintento por desafío
+  vencido, y caduca a los 2 minutos (`vigenciaVerificacion`): una app suspendida
+  a mitad no marca al despertar. Cancelar devuelve la hoja a como estaba; el
+  resto muestra un mensaje y «Reintentar». El teléfono acepta cualquier huella o
+  rostro que tenga registrado: la app no sabe de quién es. Haber desbloqueado
+  KAIS no cuenta como verificación de una marca.
+- **Sin integridad:** el cuerpo no lleva `tokenIntegridad`, opcional en el
+  contrato. Falta que ManPower confirme si una marca sin él queda `VALIDA` o
+  `PENDIENTE` ([13.4](#134-validaciones-externas-pendientes)).
 - **Sin respuesta** (red, tiempo agotado, 408, 5xx o respuesta ilegible):
   **nunca se reenvía**. Queda un `IntentoMarcacion` en memoria, sin coordenadas,
   firma, token ni desafío. Su intervalo está en la hora del servidor:
@@ -1140,6 +1196,9 @@ sesión:
   («Marca registrada» de ayer no puede parecer la de hoy); uno que llegó con la
   app oculta se muestra al volver, y lo que está por confirmar nunca se retira.
   Con la hoja abierta a medianoche, el contexto se pide de nuevo.
+- **KAIS bloqueada equivale a segundo plano:** el GPS se apaga y un resultado
+  que llega no cuenta como visto; se muestra al desbloquear. Si la sesión terminó
+  mientras tanto, la hoja no reanuda nada.
 - Un error antes de enviar (sin red en el contexto o el desafío, biometría,
   firma) nunca es «por confirmar».
 - Tras un `201` (válida, en revisión o rechazada) se recargan el contexto y las
@@ -1157,6 +1216,53 @@ sesión:
   la marcación deshabilitada o sin sucursales. Una cuenta sin empleado
   vinculado ve un aviso y no hace ninguna petición; Inicio y Asistencias no le
   ofrecen marcar. Con la marcación deshabilitada por RRHH el botón sí sigue.
+
+### 6.9. Acceso con huella o rostro
+
+Opcional y apagado al inicio: una llave local para entrar sin escribir la
+contraseña mientras la sesión siga vigente. No es otra forma de iniciar sesión
+en ManPower ni cambia nada del servidor.
+
+| Pieza | Qué hace |
+|---|---|
+| [`acceso_biometrico.dart`](lib/features/auth/domain/acceso_biometrico.dart) | Reglas y contratos: `tiempoBloqueoBiometrico` (15 min), `requiereDesbloqueo`, `VerificadorAcceso`, `AccesoBiometricoRepository` |
+| `VerificadorEquipo` · `LocalAccesoBiometricoRepository` | Huella o rostro con `LocalBiometrics` · cuenta e instalación asociadas |
+| [`AccesoBiometricoViewModel`](lib/features/auth/presentation/acceso_biometrico_view_model.dart) | Estado `sealed`: `AccesoDesactivado`, `AccesoDesbloqueado`, `AccesoBloqueado`, `AccesoVerificando`, `AccesoConError` |
+| `coberturaAccesoProvider` | Qué tapa la app: nada, solo el logo o la pantalla de desbloqueo. El login nunca se tapa |
+| [`CubiertaAcceso`](lib/app/acceso/cubierta_acceso.dart) | La dibuja sobre pestañas, hojas y diálogos **sin desmontarlos**: los borradores siguen ahí. «Atrás» no hace nada mientras cubre |
+
+- **Activar:** una hoja lo ofrece tras entrar con contraseña si el celular tiene
+  huella o rostro; «Ahora no» no se vuelve a ofrecer a esa cuenta. También está
+  en Perfil → Preferencias. Activar y desactivar piden verificar.
+- **Textos:** «Face ID» o «Touch ID» en iPhone; «huella o rostro» en Android.
+- **Cuándo bloquea:** al abrir la app desde cero, tras 15 minutos en segundo
+  plano y con «Bloquear KAIS» (Perfil → Cerrar sesión). El tiempo es el del
+  reloj del teléfono que más avanzó (`MomentoTelefono`: hora y cronómetro); si
+  la hora retrocedió más de un minuto, se bloquea.
+- **El diálogo** se abre solo una vez por bloqueo; cancelarlo deja el botón. Tras
+  un bloqueo manual no se abre enseguida, porque Face ID desbloquearía al
+  instante: se espera al botón o a volver a la app.
+- **Al arrancar** no se lee el token para usarlo ni se llama al servidor hasta
+  verificar. Un borrado pendiente (`SessionRestoreLock`) va antes: lleva al login.
+- **«Usar contraseña»** lleva al login con la sesión fuera de memoria, sin
+  avisar al servidor. El token guardado sigue hasta el siguiente ingreso: si se
+  cierra la app sin entrar, al abrirla vuelve a pedir huella o rostro. Con una
+  marca por confirmar, antes lo avisa.
+- **Token vencido:** se pide la contraseña; si entra la misma cuenta, el acceso
+  sigue activo. Se retira si entra otra, al cerrar sesión, si se activó en otra
+  instalación o si el celular ya no tiene huella ni rostro y se entró con
+  contraseña.
+- **Fuera de primer plano** (`inactive` incluido, porque iOS deja de dibujar
+  después) se ve solo el logo, salvo que el diálogo abierto sea el de la propia
+  verificación. En Android la miniatura de apps recientes puede no alcanzar a
+  taparse: no se usa `FLAG_SECURE`. Con el acceso desactivado no se tapa nada.
+- Toda verificación recuerda la sesión y el bloqueo en que empezó: un resultado
+  tardío se descarta.
+
+**Límites aceptados:** entra cualquier huella o rostro registrado en el
+teléfono; la app no detecta si se agregó otro después; durante 15 minutos quien
+tenga el teléfono desbloqueado entra sin verificar; y es un bloqueo de la app,
+no un cifrado del token con la biometría.
 
 ---
 
@@ -1278,6 +1384,8 @@ reutilizar.
   `/marcar` encima.
 - Al pulsar un recordatorio de jornada se abre `/marcar` (ver
   [10.1](#101-notificaciones-del-teléfono)).
+- El desbloqueo no tiene ruta: es una cubierta sobre el navegador. Así vuelve
+  exactamente a donde se estaba, con hojas y formularios abiertos.
 
 ### 8.2. Barra inferior
 
@@ -1318,13 +1426,14 @@ reutilizar.
 | `MainActivity.onCreate` | Android | Evita atender otra vez una notificación ya pulsada cuando Android recrea la pantalla (ver 10.1) |
 | `MainActivity.onWindowFocusChanged` | Android | Vuelve a pedir los márgenes de las barras del sistema al recuperar el foco (ver 8.2) |
 | Plugin `native_glass_navbar` | iOS | Barra Liquid Glass |
-| Plugin `local_auth` | Android e iOS | Huella o rostro al marcar |
+| Plugin `local_auth` | Android e iOS | Huella o rostro al marcar y al entrar |
 
 **Permisos de la marcación.** Android: `ACCESS_FINE_LOCATION`,
 `ACCESS_COARSE_LOCATION` y `USE_BIOMETRIC`; iOS:
 `NSLocationWhenInUseUsageDescription`,
 `NSLocationTemporaryUsageDescriptionDictionary` (precisión completa cuando solo
-se dio la aproximada) y `NSFaceIDUsageDescription`. **Nada de
+se dio la aproximada) y `NSFaceIDUsageDescription` (un solo texto para entrar y
+marcar). **Nada de
 ubicación en segundo plano** (ni `ACCESS_BACKGROUND_LOCATION`, ni servicios en
 primer plano, ni «Always»): al agregar un plugin, revisa el manifiesto
 fusionado (`build/app/intermediates/merged_manifest/`).
@@ -1347,6 +1456,8 @@ Código: `core/platform/device_channel.dart` (canal), `device_integrity.dart`
   ECDSA P-256 en hardware (Keystore con StrongBox y alternativa TEE; Secure
   Enclave). Es independiente de la sesión: cerrar sesión, cambiar de empleado
   y actualizar la app **no** la tocan.
+  El acceso con huella o rostro guarda para qué instalación se activó, pero no
+  usa ni cambia esta llave.
 - **Formatos del contrato:** clave pública en base64 (Android SPKI DER de 91
   bytes; iOS `04‖X‖Y` de 65 bytes) y firma ECDSA SHA-256 en DER, que se envía
   en base64 estándar. El canal valida la forma de la clave (cabecera P-256
@@ -1380,10 +1491,11 @@ Código: `core/platform/device_channel.dart` (canal), `device_integrity.dart`
 - **Errores nativos:** `DeviceException` con `DeviceErrorCode`
   (`keyUnavailableTemporarily`, `keyPermanentlyInvalidated`, `keyNotFound`,
   `unsupported`, `integrityUnavailable`, `integrityFailed`,
-  `integrityKeyInvalid`, …). Los fallos de integridad devuelven `null` y la
-  marca queda `PENDIENTE`; no son un rechazo. Marcación llama a
-  `DeviceIntegrity.prepare()` y `tokenFor()`, nunca al canal directamente: así
-  se respeta el modo simulado.
+  `integrityKeyInvalid`, …). Los fallos de integridad devuelven `null`.
+- **Integridad de las marcas, en pausa:** hoy solo el login de iOS usa
+  `DeviceIntegrity` (la atestación). `prepare()` y `tokenFor()` se conservan sin
+  uso; si se retoman, Marcación debe llamarlos a ellos, nunca al canal
+  directamente: así se respeta el modo simulado.
 - **Android:** el Keystore no se incluye en copias de seguridad y los
   archivos/preferencias de la app (donde `flutter_secure_storage` guarda el id)
   están excluidos en `backup_rules.xml` y `data_extraction_rules.xml`
@@ -1392,8 +1504,7 @@ Código: `core/platform/device_channel.dart` (canal), `device_integrity.dart`
   genera una vez por identidad y se reenvía en cada login (Apple solo permite
   atestiguar una llave una vez). Una llave ya atestiguada no se reemplaza
   aunque Apple la dé por inválida: el servidor valida la atestación una sola
-  vez por celular y rechazaría las aserciones de otra; sin token la marca queda
-  `PENDIENTE`. No se pueden compilar aquí: los tres `.swift`
+  vez por celular y rechazaría las aserciones de otra. No se pueden compilar aquí: los tres `.swift`
   están agregados a `Runner.xcodeproj` pero **no se compilaron** (sin Mac).
 - **Pruebas:** `test/core/platform/`, `test/core/storage/` y
   `test/support/fake_device_channel.dart`. Las claves y firmas reales solo se
@@ -1432,14 +1543,15 @@ El contrato nuevo es una adición al original: lo que no menciona sigue vigente.
 - **Sesión:** el `accessToken` se guarda en Keychain/Keystore
   (`flutter_secure_storage`) solo a través de `SessionTokenController`. Al abrir la app se
   restaura, se valida con `/auth/me` y se renueva con `/auth/refresh`
-  (ver [Estado con Riverpod](#62-estado-con-riverpod)).
+  (ver [Estado con Riverpod](#62-estado-con-riverpod)). El acceso con huella o
+  rostro no agrega ningún endpoint ni campo: ManPower no sabe que existe.
 - **Cuerpo del login.** Solo los campos del contrato: `username`, `password`,
   `installationId`, `plataforma` (`android`/`ios`), `appVersion`
   (`AppInfo.version`, p. ej. `1.0.7`), `clavePublica`, y si existen
   `nombre`, `fabricante`, `modelo` y `sistemaVersion`. En iOS además
   `atestacionIntegridad`. El contrato la marca obligatoria en iOS; si App
   Attest no está disponible la app la omite y decide el servidor: si la admite,
-  se entra y las marcas quedan `PENDIENTE`; si responde 400, se explica que no
+  se entra; si responde 400, se explica que no
   aceptó los datos del celular. **Producción aún no conoce el campo**
   (22/12/2026: «property atestacionIntegridad should not exist»): si el 400 es
   solo por la atestación, `ApiAuthRepository` repite el login una vez sin ella y
@@ -1607,6 +1719,7 @@ La app avisa por dos canales que comparten la misma idea de "evento":
   |---|---|
   | App abierta o en segundo plano, con sesión | Abre Marcar |
   | App cerrada | Conserva el destino mientras se restaura la sesión y lo abre al terminar (también tras «Reintentar» sin red) |
+  | KAIS bloqueada | Espera al desbloqueo y entonces abre Marcar, que pide su propia huella o rostro |
   | Sesión vencida, equipo bloqueado o en el login | Se descarta: no se abre al volver a entrar |
   | Recordatorio de otra cuenta | No abre nada de esa cuenta |
   | Cuenta sin empleado vinculado | Se queda donde está, con su aviso |
@@ -1617,7 +1730,8 @@ La app avisa por dos canales que comparten la misma idea de "evento":
   recrea, vuelve a entregar el mismo intent y `MainActivity.onCreate` lo
   neutraliza.
 - **Cierre de sesión:** los recordatorios se cancelan al salir y al expirar la
-  sesión, también si se descubre al abrir la app. Sin conexión se conservan.
+  sesión, también si se descubre al abrir la app. Sin conexión se conservan, y
+  también al bloquear KAIS.
   Cada vez que se abre la app con sesión se reprograman todos con los mismos
   ids, así los de una versión anterior reciben su carga.
 - **Estado de vacaciones:** al abrir la app o volver a ella se recargan las
@@ -1725,6 +1839,8 @@ shared/              contrato Aviso y MascotaAvatar — no importa features/
 |---|---|---|---|
 | Estado de cada aviso (hablado, leído, descartado), por cuenta | [`avisos_store.dart`](lib/features/avisos/data/avisos_store.dart) (`schema 1`) | Por cuenta | Lo que no se toca en 90 días se borra |
 | Estados conocidos y eventos de vacaciones, por cuenta | [`eventos_vacaciones_store.dart`](lib/features/vacaciones/data/eventos_vacaciones_store.dart) | `vacaciones-registro-v1-<id de cuenta>` (migra una vez la clave anterior `vacaciones-estados-conocidos-<id>`) | 30 días y máximo 20 eventos |
+| Acceso con huella o rostro: id de la cuenta e `installationId` | [`local_acceso_biometrico_repository.dart`](lib/features/auth/data/local_acceso_biometrico_repository.dart) | `kais-acceso-biometrico` | Hasta desactivarlo, cerrar sesión o entrar con otra cuenta |
+| «Ahora no» al acceso: id de la última cuenta que lo dijo | El mismo | `kais-acceso-biometrico-rechazado` | Hasta que se active o lo rechace otra cuenta |
 | Señal «restauración bloqueada» (ver 6.2) | [`session_restore_lock.dart`](lib/core/storage/session_restore_lock.dart) | `kais-restauracion-bloqueada` | Hasta que el token queda borrado o se guarda uno nuevo |
 
 ---
@@ -1934,7 +2050,7 @@ No hay servidor de pruebas: el contrato de ManPower se simula en
 | [`reloj_negocio.dart`](test/support/reloj_negocio.dart) | `RelojDePrueba`: el reloj del **teléfono** (pared y monotónico por separado) para probar suspensiones, cambios manuales de hora y cambios de día; `instalar()` lo conecta a `BusinessClock` y lo restaura al terminar |
 | [`fake_equipo.dart`](test/support/fake_equipo.dart) | Celular de pruebas ya aprobado, para las pruebas que solo necesitan una sesión |
 | [`fake_auth.dart`](test/support/fake_auth.dart) | Sesiones con tokens distintos, refresh que invalida el token anterior, equipos pendientes, aprobados y bloqueados (un celular aprobado por persona), límite de intentos de login y permisos modificables. En iOS exige `atestacionIntegridad` hasta que ese celular envió una; `aceptaIosSinAtestacion` ensaya un servidor que no la exige y `conoceAtestacion = false` uno que rechaza el campo, como producción |
-| [`fake_marcacion.dart`](test/support/fake_marcacion.dart) | Contexto, desafío de un solo uso con vencimiento, geocercas configurables (distancia real y motivos del contrato), firma en base64 (`firmaValida` permite comprobar qué se firmó; la criptografía no se verifica), `MARCA_MUY_SEGUIDA`, aprobación posterior por RRHH (`resolver`) y `sembrar()` para preparar historiales largos o estados concretos |
+| [`fake_marcacion.dart`](test/support/fake_marcacion.dart) | Contexto, desafío de un solo uso con vencimiento, geocercas configurables (distancia real y motivos del contrato), firma en base64 (`firmaValida` permite comprobar qué se firmó; la criptografía no se verifica), `MARCA_MUY_SEGUIDA`, aprobación posterior por RRHH (`resolver`), `exigeIntegridad` (sin `tokenIntegridad` queda en revisión; apagado por defecto) y `sembrar()` para preparar historiales largos o estados concretos |
 | `vigenciaMarcacionMovil` (en `FakeApiBackend`) | Fecha desde la que las marcas del celular `VALIDA` o `APROBADA` entran en `detalleTramos` con `entradaFuente`/`salidaFuente: 'MOVIL'`; antes solo aparecen en el historial. Las repetidas en 15 minutos cuentan como una. `PENDIENTE` no cuenta hasta `resolver('APROBADA')` y `RECHAZADA` nunca. `dispositivoVinculado: false` simula un empleado sin reloj |
 | `interceptarSiguiente(método, ruta, …)` | Corta una petición **antes** o **después** de guardarla, o retiene su respuesta: escrituras inciertas y respuestas tardías |
 | [`contrato/`](test/support/contrato/) | Ejemplos JSON de los dos contratos, con datos ficticios. [`contrato_test.dart`](test/support/contrato_test.dart) comprueba que los modelos los leen y que el inventario de endpoints sigue completo |
@@ -1963,11 +2079,11 @@ consulta y el envío. Las reglas del propio backend falso están en
 | 1 | Primer login de un celular nuevo → equipo pendiente | `features/auth/login_movil_test.dart` |
 | 2 | Login tras la aprobación → sesión iniciada | `features/auth/login_pantallas_test.dart` |
 | 3 | Marca correcta → `VALIDA` | `features/marcacion_movil/presentation/marcacion_flujo_test.dart` |
-| 4 | Integridad no disponible → `PENDIENTE` | `app/escenarios_marcacion_test.dart` |
+| 4 | El servidor exige integridad → `PENDIENTE` | `app/escenarios_marcacion_test.dart` |
 | 5 | Precisión insuficiente → `PENDIENTE` | `app/escenarios_marcacion_test.dart` |
 | 6 | Fuera del radio → `RECHAZADA` | `app/escenarios_marcacion_test.dart` |
 | 7 | Ubicación simulada → `RECHAZADA` | `app/escenarios_marcacion_test.dart` |
-| 8 | Integridad fallida → `RECHAZADA` | `app/escenarios_marcacion_test.dart` |
+| 8 | Integridad fallida → `RECHAZADA` (la app ya no envía el token: solo el backend falso) | `support/fake_marcacion_test.dart` |
 | 9 | Teléfono adelantado diez minutos → revisión por desfase | `app/escenarios_marcacion_test.dart` |
 | 10 | Dos marcas seguidas → `429 MARCA_MUY_SEGUIDA` | `app/escenarios_marcacion_test.dart` |
 | 11 | Desafío vencido → otro desafío y un reintento | `features/marcacion_movil/registrar_marcacion_test.dart` |
@@ -1991,6 +2107,12 @@ consulta y el envío. Las reglas del propio backend falso están en
 | Cambio de día y comprobación | `features/marcacion_movil/comprobar_marcacion_test.dart` |
 | Permisos retirados con un formulario abierto | `features/auth/login_pantallas_test.dart` |
 | Cuenta sin empleado vinculado: un solo aviso, sin acciones ni reintentos | `app/sin_empleado_test.dart` |
+
+| Acceso con huella o rostro | Prueba |
+|---|---|
+| Activar, cancelar, desactivar, oferta única, 15 minutos, bloqueo manual, otra cuenta u otra instalación, borrado pendiente | `features/auth/acceso_biometrico_test.dart` |
+| Abrir desde cero, sin red, borrador conservado, contenido tapado, salir, «Usar contraseña» | `app/acceso_biometrico_app_test.dart` |
+| Recordatorio, GPS y respuesta de una marca con la app bloqueada · sesión vencida bloqueada con Marcar abierta | `app/acceso_biometrico_app_test.dart` |
 
 | Vacaciones | Prueba |
 |---|---|
@@ -2023,17 +2145,20 @@ Lista única de lo que las pruebas automáticas no pueden confirmar.
 
 | Pendiente | Quién |
 |---|---|
-| Número de proyecto de Google Cloud (Play Console + Play Integrity API) → `GOOGLE_CLOUD_PROJECT_NUMBER` | Quien administra Google Play |
+| Que `POST /movil/marcaciones` acepte `verificacionBiometrica: LOCAL`, también con el contexto en `NINGUNA`, y qué decía `fieldErrors` en el 400 del iPhone (23/12/2026) | ManPower |
+| Si una marca sin `tokenIntegridad` queda `VALIDA` o `PENDIENTE` | ManPower |
+| Solo si se retoma la integridad de las marcas: número de proyecto de Google Cloud (Play Console + Play Integrity API) → `GOOGLE_CLOUD_PROJECT_NUMBER` | Quien administra Google Play |
 | App ID de Android/iOS que ManPower validará (`com.kais.man_power_app` / `com.kais.manPowerApp`) | ManPower |
 | Team ID de Apple y entitlement `com.apple.developer.devicecheck.appattest-environment` (`development` / `production`) en el perfil y en `Runner.entitlements`; **no se agregó** para no romper la firma de Codemagic | Quien administra la cuenta de Apple |
-| Que el login de producción admita `atestacionIntegridad` (hoy la rechaza con 400; sin ella la validación pasa). Hasta entonces las marcas de iPhone no pueden verificarse con App Attest | ManPower |
-| Aceptación real de la firma, del token de Play Integrity y de la atestación/aserción de App Attest por ManPower | ManPower (servidor de pruebas) |
+| Que el login de producción admita `atestacionIntegridad` (hoy la rechaza con 400; sin ella la validación pasa). | ManPower |
+| Aceptación real de la firma y de la atestación de App Attest por ManPower | ManPower (servidor de pruebas) |
 | Apple recomienda una llave de App Attest por cuenta y desafío del servidor; el contrato pide una por instalación (celulares compartidos) | ManPower |
 | Cómo registrar una llave nueva de App Attest en un celular ya validado (llave perdida sin reinstalar) | ManPower |
 | Compilar y probar los `.swift` en un iPhone real (Secure Enclave y App Attest no existen en el simulador) | Mac / Codemagic |
 | Aprobación efectiva de un celular por RRHH | ManPower |
 | Configuración real de las geocercas y fecha de vigencia de las marcas móviles | ManPower / RRHH |
 | Ubicación, huella o rostro y firma en teléfonos reales | Quien pruebe en dispositivo |
+| Acceso con huella o rostro en Android y iPhone: diálogo al abrir, permiso de Face ID negado, sensor bloqueado y miniatura de apps recientes tapada | Quien pruebe en dispositivo |
 | La identidad del celular sobrevive a actualizar la app (y en iOS, qué pasa al reinstalar) | Quien pruebe en dispositivo |
 | Pulsar un recordatorio con la app abierta, en segundo plano y cerrada, en Android e iOS | Quien pruebe en dispositivo (iOS: Mac / Codemagic) |
 | Fluidez, batería y consumo del GPS (`flutter drive`, 13.2) | Quien pruebe en dispositivo |
@@ -2115,13 +2240,14 @@ La pantalla de arranque nativa de iOS se explica en
 | Variable de entorno, dependencia relevante | Este README (secciones 2 y 6.6) |
 | Aviso, notificación o id nuevo | Este README (sección 10) |
 | Canal nativo o permiso nuevo | Este README (secciones 8.3 y 12.8) |
+| Biometría, bloqueo o cierre de sesión | Este README (secciones 5.5, 6.2, 6.8 y 6.9) |
 | Escenario nuevo del contrato o validación externa resuelta | Este README (secciones 13.3 y 13.4) |
 | Pruebas, compilación o publicación | Este README (secciones 13 y 14) |
 | Se corrige algo de la deuda o un problema conocido | Este README (sección 5.3) |
 | Cambio en el Swift de la barra o en la conversión de índices | [`README_KAIS.md`](packages/native_glass_navbar/README_KAIS.md) |
 | Cambio importante de navegación o de pestañas | Este README (sección 8) y `README_KAIS.md` |
 | Actualizar el paquete original | Los dos README del paquete |
-| Cambio de la pantalla de arranque de iOS | [README de LaunchImage](ios/Runner/Assets.xcassets/LaunchImage.imageset/README.md) |
+| Cambio de la pantalla de arranque de iOS o de lo que se ve antes de entrar | [README de LaunchImage](ios/Runner/Assets.xcassets/LaunchImage.imageset/README.md) |
 | Corrección interna o ajuste visual menor | Normalmente ninguno |
 
 No escribas en los README cifras que cambian solas (cantidad de archivos,

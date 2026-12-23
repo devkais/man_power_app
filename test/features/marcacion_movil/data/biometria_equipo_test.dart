@@ -1,92 +1,46 @@
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:local_auth/local_auth.dart';
+import 'package:man_power_app/core/platform/local_biometrics.dart';
 import 'package:man_power_app/features/marcacion_movil/data/biometria_equipo.dart';
 import 'package:man_power_app/features/marcacion_movil/domain/resultado_marcacion.dart';
 import 'package:man_power_app/features/marcacion_movil/domain/servicios_marcacion.dart';
 
-class _Auth implements LocalAuthentication {
-  Object? respuesta = true;
-  bool? soloBiometria;
+import '../../../support/fake_local_auth.dart';
 
-  @override
-  Future<bool> authenticate({
-    required String localizedReason,
-    Iterable<Object?> authMessages = const [],
-    bool biometricOnly = false,
-    bool sensitiveTransaction = true,
-    bool persistAcrossBackgrounding = false,
-  }) async {
-    soloBiometria = biometricOnly;
-    if (respuesta case final bool valor) return valor;
-    throw respuesta!;
-  }
-
-  @override
-  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
-}
-
+/// La traducción de cada código del plugin está en
+/// `core/platform/local_biometrics_test.dart`.
 void main() {
-  late _Auth auth;
+  late FakeLocalAuth auth;
   late BiometriaEquipo biometria;
 
   setUp(() {
-    auth = _Auth();
-    biometria = BiometriaEquipo(auth);
+    auth = FakeLocalAuth();
+    biometria = BiometriaEquipo(LocalBiometrics(auth));
   });
 
-  test('verificada, solo con huella o rostro', () async {
-    expect(await biometria.verificar(), ResultadoBiometria.verificada);
-    expect(auth.soloBiometria, isTrue);
-  });
-
-  test('no reconocido: cancelada', () async {
-    auth.respuesta = false;
-    expect(await biometria.verificar(), ResultadoBiometria.cancelada);
-  });
-
-  // iOS dice «sin biometría registrada» también con el sensor bloqueado:
-  // consultarla antes dejaría marcar sin verificación tras varios fallos. El
-  // doble lanza si se llama a otra cosa que `authenticate`.
-
-  final esperados = {
-    LocalAuthExceptionCode.userCanceled: ResultadoBiometria.cancelada,
-    LocalAuthExceptionCode.systemCanceled: ResultadoBiometria.cancelada,
-    LocalAuthExceptionCode.timeout: ResultadoBiometria.cancelada,
-    LocalAuthExceptionCode.temporaryLockout: ResultadoBiometria.cancelada,
-    LocalAuthExceptionCode.biometricLockout: ResultadoBiometria.cancelada,
-    LocalAuthExceptionCode.unknownError: ResultadoBiometria.cancelada,
-    LocalAuthExceptionCode.noBiometricHardware: ResultadoBiometria.noDisponible,
-    LocalAuthExceptionCode.noBiometricsEnrolled:
-        ResultadoBiometria.noDisponible,
-    LocalAuthExceptionCode.noCredentialsSet: ResultadoBiometria.noDisponible,
-    LocalAuthExceptionCode.deviceError: ResultadoBiometria.noDisponible,
-    LocalAuthExceptionCode.biometricHardwareTemporarilyUnavailable:
-        ResultadoBiometria.temporalmenteIndisponible,
-    LocalAuthExceptionCode.authInProgress: ResultadoBiometria.cancelada,
-  };
-  for (final MapEntry(key: codigo, value: esperado) in esperados.entries) {
-    test('${codigo.name} → ${esperado.name}', () async {
-      auth.respuesta = LocalAuthException(code: codigo);
-      expect(await biometria.verificar(), esperado);
-    });
-  }
-
-  test('un fallo de la plataforma no deja marcar sin verificar', () async {
-    auth.respuesta = PlatformException(code: 'x');
-    expect(await biometria.verificar(), ResultadoBiometria.cancelada);
-  });
-
-  for (final fallo in [
-    MissingPluginException(),
-    PlatformException(code: 'channel-error'),
+  for (final (respuesta, esperado) in <(Object, ResultadoBiometria)>[
+    (true, ResultadoBiometria.verificada),
+    (false, ResultadoBiometria.noReconocida),
+    (LocalAuthExceptionCode.userCanceled, ResultadoBiometria.cancelada),
+    (
+      LocalAuthExceptionCode.noBiometricHardware,
+      ResultadoBiometria.noDisponible,
+    ),
+    (LocalAuthExceptionCode.authInProgress, ResultadoBiometria.ocupada),
+    (LocalAuthExceptionCode.biometricLockout, ResultadoBiometria.bloqueada),
   ]) {
-    test('sin el plugin (${fallo.runtimeType}): fallo técnico', () async {
-      auth.respuesta = fallo;
-      await expectLater(
-        biometria.verificar(),
-        throwsA(isA<FalloPreparacion>()),
-      );
+    test('$respuesta → ${esperado.name}', () async {
+      auth.respuesta = respuesta is LocalAuthExceptionCode
+          ? LocalAuthException(code: respuesta)
+          : respuesta;
+      expect(await biometria.verificar(), esperado);
+      expect(auth.motivo, 'Confirma tu identidad para marcar');
     });
   }
+
+  test('no se pudo iniciar: error de la marca', () async {
+    auth.respuesta = MissingPluginException();
+    await expectLater(biometria.verificar(), throwsA(isA<FalloBiometria>()));
+  });
 }

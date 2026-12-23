@@ -1,27 +1,21 @@
 import 'dart:convert';
 
 import '../../../core/platform/device_channel.dart';
-import '../../../core/platform/device_integrity.dart';
 import '../../../core/storage/installation_storage.dart';
 import '../domain/resultado_marcacion.dart';
 import '../domain/servicios_marcacion.dart';
 
-/// Firma e integridad con la identidad del equipo que se registró en el login.
+/// Firma con la identidad del equipo que se registró en el login.
 ///
 /// Aquí **nunca** se crea ni se regenera la identidad: una llave nueva sería
 /// un celular sin aprobar y la sesión vigente no podría marcar con ella. Si se
 /// perdió se lanza [IdentidadPerdida]: el siguiente login crea otra, que RRHH
 /// debe aprobar.
-class SeguridadEquipo implements ServicioFirma, ServicioIntegridad {
-  SeguridadEquipo({
-    required this._storage,
-    required this._channel,
-    required this._integrity,
-  });
+class SeguridadEquipo implements ServicioFirma {
+  SeguridadEquipo({required this._storage, required this._channel});
 
   final InstallationStorage _storage;
   final DeviceChannel _channel;
-  final DeviceIntegrity _integrity;
 
   @override
   Future<String> installationId() async {
@@ -58,24 +52,6 @@ class SeguridadEquipo implements ServicioFirma, ServicioIntegridad {
         throw const IdentidadPerdida();
       }
       throw FalloPreparacion(e);
-    }
-  }
-
-  @override
-  Future<void> preparar() async {
-    try {
-      await _integrity.prepare();
-    } on Object {
-      // Sin integridad se marca igual (queda en revisión).
-    }
-  }
-
-  @override
-  Future<String?> token(String cadenaFirmada) async {
-    try {
-      return await _integrity.tokenFor(cadenaFirmada);
-    } on Object {
-      return null;
     }
   }
 }

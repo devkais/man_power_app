@@ -1,0 +1,130 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../../core/theme/tokens/app_spacing.dart';
+import '../../../core/widgets/widgets.dart';
+import '../../../shared/presentation/mascota/mascota_avatar.dart';
+import '../domain/acceso_biometrico.dart';
+import 'acceso_biometrico_state.dart';
+import 'acceso_biometrico_view_model.dart';
+import 'auth_view_model.dart';
+import 'widgets/aviso_equipo.dart';
+import 'widgets/marco_acceso.dart';
+import 'widgets/textos_acceso.dart';
+
+/// Desbloqueo con huella o rostro. La dibuja `app/` **encima** del navegador,
+/// no es una ruta: aquí no hay `Navigator` para abrir hojas ni diálogos.
+class DesbloqueoPage extends ConsumerStatefulWidget {
+  const DesbloqueoPage({super.key, this.marcaPorConfirmar = false});
+
+  /// Entrar con la contraseña abre otra sesión y olvida la marca enviada que
+  /// aún no se sabe si llegó: se avisa antes.
+  final bool marcaPorConfirmar;
+
+  @override
+  ConsumerState<DesbloqueoPage> createState() => _DesbloqueoPageState();
+}
+
+class _DesbloqueoPageState extends ConsumerState<DesbloqueoPage>
+    with WidgetsBindingObserver {
+  /// Se está preguntando si continuar con la contraseña.
+  bool _avisando = false;
+
+  AccesoBiometricoViewModel get _vm =>
+      ref.read(accesoBiometricoProvider.notifier);
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _abrirDialogo();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _abrirDialogo();
+  }
+
+  /// Con la pantalla ya pintada y la app en primer plano: antes, el sistema
+  /// cancelaría el diálogo.
+  void _abrirDialogo() => WidgetsBinding.instance.addPostFrameCallback((_) {
+    final ciclo = WidgetsBinding.instance.lifecycleState;
+    if (!mounted || !(ciclo == null || ciclo == AppLifecycleState.resumed)) {
+      return;
+    }
+    _vm.desbloquearAlAbrir();
+  });
+
+  void _usarContrasena() {
+    if (widget.marcaPorConfirmar && !_avisando) {
+      setState(() => _avisando = true);
+    } else {
+      ref.read(authViewModelProvider.notifier).usarContrasena();
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final estado = ref.watch(accesoBiometricoProvider);
+    final tipo = ref.watch(tipoBiometriaProvider).value ?? TipoBiometria.otra;
+    final verificando = estado is AccesoVerificando;
+    final error = estado is AccesoConError ? estado.mensaje : null;
+    final avisando = _avisando && widget.marcaPorConfirmar;
+    final mensaje = avisando
+        ? 'Tienes una marca por confirmar. Revísala en Asistencias al entrar.'
+        : error;
+    return MarcoAcceso(
+      encabezado: const AppLogo.header(),
+      contenido: [
+        AvisoEquipo(
+          ilustracion: MascotaAvatar(
+            semilla: semillaMascota(_vm.usuarioAsociado ?? 0),
+            size: 112,
+            animada: true,
+          ),
+          titulo: 'KAIS',
+          texto: 'Bienestar Laboral',
+          aviso: Padding(
+            padding: EdgeInsets.only(
+              bottom: mensaje == null ? 0 : AppSpacing.lg,
+            ),
+            child: FeedbackBanner(
+              message: mensaje,
+              type: avisando ? FeedbackType.warning : FeedbackType.error,
+            ),
+          ),
+          acciones: [
+            if (avisando) ...[
+              PrimaryButton(
+                label: 'Continuar con contraseña',
+                onPressed: _usarContrasena,
+              ),
+              const SizedBox(height: AppSpacing.xs),
+              TextButton(
+                onPressed: () => setState(() => _avisando = false),
+                child: const Text('Volver'),
+              ),
+            ] else ...[
+              PrimaryButton(
+                label: tipo.entrar,
+                loading: verificando,
+                onPressed: _vm.desbloquear,
+              ),
+              const SizedBox(height: AppSpacing.xs),
+              TextButton(
+                onPressed: verificando ? null : _usarContrasena,
+                child: const Text('Usar contraseña'),
+              ),
+            ],
+          ],
+        ),
+      ],
+    );
+  }
+}

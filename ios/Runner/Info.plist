@@ -27,7 +27,7 @@
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
 	<key>NSFaceIDUsageDescription</key>
-	<string>KAIS usa Face ID para confirmar tu identidad al marcar asistencia.</string>
+	<string>KAIS usa Face ID para acceder a la aplicación y confirmar tus marcaciones de asistencia.</string>
 	<key>NSLocationTemporaryUsageDescriptionDictionary</key>
 	<dict>
 		<key>MarcarAsistencia</key>

@@ -6,7 +6,6 @@
   "precisionMetros": 12.5,
   "fechaHoraTelefono": "2026-12-11T11:58:01Z",
   "ubicacionSimulada": false,
-  "tokenIntegridad": "token-ficticio",
-  "verificacionBiometrica": "NINGUNA",
+  "verificacionBiometrica": "LOCAL",
   "firma": "MEUCIQDfirmaficticia"
 }

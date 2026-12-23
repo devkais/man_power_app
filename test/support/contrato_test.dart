@@ -107,7 +107,6 @@ final campos = <String, List<String>>{
     'precisionMetros',
     'fechaHoraTelefono',
     'ubicacionSimulada',
-    'tokenIntegridad',
     'verificacionBiometrica',
     'firma',
   ],

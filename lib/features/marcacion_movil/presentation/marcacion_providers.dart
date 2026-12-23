@@ -55,23 +55,14 @@ final abrirAjustesUbicacionProvider =
     );
 
 final servicioBiometriaProvider = Provider<ServicioBiometria>(
-  (ref) => BiometriaEquipo(),
-);
-
-final _seguridadEquipoProvider = Provider<SeguridadEquipo>(
-  (ref) => SeguridadEquipo(
-    storage: ref.watch(installationStorageProvider),
-    channel: ref.watch(deviceChannelProvider),
-    integrity: ref.watch(deviceIntegrityProvider),
-  ),
+  (ref) => BiometriaEquipo(ref.watch(localBiometricsProvider)),
 );
 
 final servicioFirmaProvider = Provider<ServicioFirma>(
-  (ref) => ref.watch(_seguridadEquipoProvider),
-);
-
-final servicioIntegridadProvider = Provider<ServicioIntegridad>(
-  (ref) => ref.watch(_seguridadEquipoProvider),
+  (ref) => SeguridadEquipo(
+    storage: ref.watch(installationStorageProvider),
+    channel: ref.watch(deviceChannelProvider),
+  ),
 );
 
 final relojMarcacionProvider = Provider<RelojMarcacion>(
@@ -159,7 +150,6 @@ final registroMarcacionProvider = Provider<RegistroMarcacion>((ref) {
         seguimiento,
       ),
       firma: ref.watch(servicioFirmaProvider),
-      integridad: ref.watch(servicioIntegridadProvider),
       biometria: _BiometriaSeguida(
         ref.watch(servicioBiometriaProvider),
         seguimiento,

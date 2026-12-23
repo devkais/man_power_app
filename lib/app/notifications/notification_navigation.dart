@@ -16,6 +16,7 @@ import '../router/app_routes.dart';
 ///   conserva y se abre al terminar.
 /// - Sin sesión (vencida, equipo bloqueado, login), con otra cuenta o sin
 ///   empleado vinculado, se descarta.
+/// - Con KAIS bloqueada con huella o rostro, espera al desbloqueo.
 /// - Marcar queda sobre Inicio; si ya está abierta no se apila otra.
 final notificationNavigationProvider = Provider<void>((ref) {
   final router = ref.watch(appRouterProvider);
@@ -33,6 +34,7 @@ final notificationNavigationProvider = Provider<void>((ref) {
       pendiente = null;
       return;
     }
+    if (ref.read(coberturaAccesoProvider) != CoberturaAcceso.ninguna) return;
     // Con sesión, se espera a que el router haya dejado el splash o el login.
     final actual = router.routerDelegate.currentConfiguration;
     final ruta = actual.uri.path;
@@ -58,6 +60,7 @@ final notificationNavigationProvider = Provider<void>((ref) {
     revisar();
   });
   ref.listen(authViewModelProvider, (_, _) => revisar());
+  ref.listen(coberturaAccesoProvider, (_, _) => revisar());
   router.routerDelegate.addListener(revisar);
   ref.onDispose(() {
     router.routerDelegate.removeListener(revisar);

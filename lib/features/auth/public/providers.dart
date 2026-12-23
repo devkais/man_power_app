@@ -6,6 +6,11 @@
 /// repositorio concreto y el estado del formulario de login.
 library;
 
+export '../presentation/acceso_biometrico_providers.dart'
+    show appBloqueadaProvider, coberturaAccesoProvider;
+export '../presentation/acceso_biometrico_state.dart' show CoberturaAcceso;
+export '../presentation/acceso_biometrico_view_model.dart'
+    show AccesoBiometricoViewModel, accesoBiometricoProvider;
 export '../presentation/auth_providers.dart'
     show
         esperarRenovacionProvider,

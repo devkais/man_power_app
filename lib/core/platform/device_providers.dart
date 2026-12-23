@@ -6,10 +6,16 @@ import '../storage/installation_storage.dart';
 import '../storage/preferences.dart';
 import 'device_channel.dart';
 import 'device_integrity.dart';
+import 'local_biometrics.dart';
 
 /// Canal nativo `kais/device`. Las pruebas lo reemplazan por un doble.
 final deviceChannelProvider = Provider<DeviceChannel>(
   (ref) => PlatformDeviceChannel(),
+);
+
+/// Huella o rostro del teléfono, para los adaptadores de cada módulo.
+final localBiometricsProvider = Provider<LocalBiometrics>(
+  (ref) => LocalBiometrics(),
 );
 
 /// Identidad de la instalación (id + llave). Independiente de la sesión.

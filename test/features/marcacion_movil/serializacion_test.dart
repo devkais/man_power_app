@@ -35,7 +35,6 @@ PeticionMarcacion preparar({
     simulada: false,
   ),
   fechaHoraDispositivo: hora ?? DateTime.utc(2026, 12, 11, 11, 58, 1, 987, 6),
-  biometriaVerificada: false,
 );
 
 void main() {
@@ -55,25 +54,19 @@ void main() {
     final cuerpo = SolicitudMarcacion(
       peticion: preparar(),
       firma: 'MEUCIQDfirmaficticia',
-      tokenIntegridad: 'token-ficticio',
     ).toJson();
     expect(jsonDecode(jsonEncode(cuerpo)), fixture);
     expect(cuerpo['latitud'], isA<double>());
     expect(cuerpo['ubicacionSimulada'], isA<bool>());
   });
 
-  test('sin token de integridad el campo se omite', () {
-    for (final token in [null, '']) {
-      final cuerpo = SolicitudMarcacion(
-        peticion: preparar(),
-        firma: 'f',
-        tokenIntegridad: token,
-      ).toJson();
-      expect(
-        cuerpo.keys.toSet(),
-        fixture.keys.toSet()..remove('tokenIntegridad'),
-      );
-    }
+  test('declara la biometría y nunca lleva token de integridad', () {
+    final cuerpo = SolicitudMarcacion(
+      peticion: preparar(),
+      firma: 'f',
+    ).toJson();
+    expect(cuerpo['verificacionBiometrica'], 'LOCAL');
+    expect(cuerpo, isNot(contains('tokenIntegridad')));
   });
 
   test('con el teléfono en español se usa punto decimal', () {

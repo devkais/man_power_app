@@ -176,7 +176,7 @@ void main() {
         expect(find.text('Sin marcas hoy'), findsOneWidget);
         expect(_botonActivo(tester), isFalse);
         expect(deshabilitada.encendidos + deshabilitada.dialogosPermiso, 0);
-        expect(deshabilitada.preparaciones, 0);
+        expect(deshabilitada.biometrias, 0);
         await tester.pumpWidget(const SizedBox());
 
         await _abrir(
@@ -339,16 +339,9 @@ void main() {
         final equipo = FakeDeviceServices()
           ..esperaBiometria = Completer<void>()
           ..esperaFirma = Completer<void>();
-        await _abrir(
-          tester,
-          v,
-          repo: RepositorioDoble(
-            actual: contexto(biometria: BiometriaRequerida.local),
-          ),
-          equipo: equipo,
-        );
+        await _abrir(tester, v, repo: RepositorioDoble(), equipo: equipo);
         await _marcar(tester);
-        expect(find.text('Confirma tu huella o rostro'), findsOneWidget);
+        expect(find.text('Verificando identidad…'), findsOneWidget);
         expect(_botonActivo(tester), isFalse);
         equipo.esperaBiometria!.complete();
         await tester.pump();
@@ -781,27 +774,55 @@ void main() {
     });
   });
 
-  testWidgets('sensor ocupado: «Reintentar» vuelve a pedir la huella', (
+  for (final (biometria, mensaje) in [
+    (
+      ResultadoBiometria.noDisponible,
+      'Activa la huella o el rostro en Ajustes para marcar.',
+    ),
+    (
+      ResultadoBiometria.bloqueada,
+      'Biometría bloqueada. Desbloquea el celular e inténtalo de nuevo.',
+    ),
+    (ResultadoBiometria.ocupada, 'Sensor ocupado. Inténtalo de nuevo.'),
+    (
+      ResultadoBiometria.noReconocida,
+      'Confirma tu huella o rostro para marcar.',
+    ),
+  ]) {
+    for (final v in _variantes) {
+      testWidgets('biometría ${biometria.name}: «Reintentar» vuelve a pedirla '
+          '(${v.nombre})', (tester) async {
+        final equipo = FakeDeviceServices()..biometriaDa = biometria;
+        final repo = RepositorioDoble();
+        await _abrir(tester, v, repo: repo, equipo: equipo);
+        await _marcar(tester);
+        await tester.pumpAndSettle();
+        expect(find.text(mensaje), findsOneWidget);
+        expect(repo.enviadas, isEmpty);
+        equipo.biometriaDa = ResultadoBiometria.verificada;
+        await _tocar(tester, 'Reintentar');
+        await tester.pumpAndSettle();
+        expect(equipo.biometrias, 2);
+        expect(find.text('mensaje del servidor'), findsOneWidget);
+      });
+    }
+  }
+
+  testWidgets('cancelar la huella: la hoja vuelve a como estaba', (
     tester,
   ) async {
-    final equipo = FakeDeviceServices()
-      ..biometriaDa = ResultadoBiometria.temporalmenteIndisponible;
+    final repo = RepositorioDoble();
     await _abrir(
       tester,
       _variantes.first,
-      repo: RepositorioDoble(
-        actual: contexto(biometria: BiometriaRequerida.local),
-      ),
-      equipo: equipo,
+      repo: repo,
+      equipo: FakeDeviceServices()..biometriaDa = ResultadoBiometria.cancelada,
     );
     await _marcar(tester);
     await tester.pumpAndSettle();
-    expect(find.text('La biometría está ocupada.'), findsOneWidget);
-    equipo.biometriaDa = ResultadoBiometria.verificada;
-    await _tocar(tester, 'Reintentar');
-    await tester.pumpAndSettle();
-    expect(equipo.biometrias, 2);
-    expect(find.text('mensaje del servidor'), findsOneWidget);
+    expect(find.text('Reintentar'), findsNothing);
+    expect(_botonActivo(tester), isTrue);
+    expect(repo.enviadas, isEmpty);
   });
 
   testWidgets('un resultado que llega mientras la hoja se cierra se ve al '

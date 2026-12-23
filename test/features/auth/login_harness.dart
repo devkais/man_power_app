@@ -79,6 +79,7 @@ class Celular {
   Future<List<Override>> overrides({
     void Function()? recargar,
     SessionRestoreLock? senal,
+    LocalNotifications notificaciones = const SilentLocalNotifications(),
   }) async {
     BusinessClock.nowUtc = () => DateTime.utc(2026, 12, 8, 15);
     // Al reabrir, las preferencias se releen de lo guardado.
@@ -104,9 +105,7 @@ class Celular {
       if (recargar != null) refrescarDatosProvider.overrideWithValue(recargar),
       apiTransportProvider.overrideWithValue(red),
       tokenStorageProvider.overrideWithValue(token),
-      localNotificationsProvider.overrideWithValue(
-        const SilentLocalNotifications(),
-      ),
+      localNotificationsProvider.overrideWithValue(notificaciones),
       deviceChannelProvider.overrideWithValue(canal),
       installationStorageProvider.overrideWithValue(
         InstallationStorage(values: identidad, channel: canal),

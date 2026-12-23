@@ -136,6 +136,19 @@ class SessionTokenController extends Notifier<String?> implements SessionGate {
     return token;
   }
 
+  /// Si hay algo que [restaurar], sin publicarlo ni establecer la sesión. Con
+  /// la restauración bloqueada no lo hay: completa el borrado pendiente.
+  Future<bool> haySesionGuardada() {
+    final almacen = _almacen;
+    final bloqueo = _bloqueo;
+    return _serializar(() async {
+      if (state != null) return true;
+      if (!bloqueo.active) return await almacen.read() != null;
+      await _limpiar(almacen, bloqueo);
+      return false;
+    });
+  }
+
   /// Sustituye el token **conservando** la identidad de la sesión. [obtener]
   /// pide el token nuevo; si la sesión terminó o cambió mientras tanto, el
   /// resultado se descarta y devuelve `false`. Las renovaciones simultáneas de

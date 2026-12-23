@@ -61,8 +61,16 @@ class _MainShellState extends ConsumerState<MainShell>
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) {
         ref.read(actualizacionViewModelProvider.notifier).revisar(forzar: true);
+        _ofrecerAcceso();
       }
     });
+  }
+
+  /// Tras entrar con la contraseña, una vez: entrar con huella o rostro.
+  Future<void> _ofrecerAcceso() async {
+    final acceso = ref.read(accesoBiometricoProvider.notifier);
+    if (!await acceso.tomarOferta() || !mounted) return;
+    if (!await showActivarAccesoSheet(context)) await acceso.rechazarOferta();
   }
 
   @override
@@ -191,6 +199,7 @@ class _MainShellState extends ConsumerState<MainShell>
     final conTeclado = MediaQuery.viewInsetsOf(context).bottom > 0;
     final mostrarMascota = ref.watch(mostrarMascotaProvider);
     final vuelo = ref.watch(vueloMascotaProvider);
+    final bloqueada = ref.watch(appBloqueadaProvider);
     final mascotaVisible =
         usuarioId != null && mostrarMascota && !enPerfil && !conTeclado;
 
@@ -263,7 +272,8 @@ class _MainShellState extends ConsumerState<MainShell>
                 opacity: vuelo == VueloMascota.quieta ? 1 : 0,
                 child: MascotaFlotante(
                   semilla: semillaMascota(usuarioId),
-                  visible: mascotaVisible,
+                  // Bloqueada no habla: nadie vería el aviso.
+                  visible: mascotaVisible && !bloqueada,
                   derecha: derecha,
                 ),
               ),

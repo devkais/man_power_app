@@ -10,6 +10,10 @@ class FakeMarcacion {
   bool habilitada = true;
   String biometriaRequerida = 'NINGUNA';
 
+  /// El servidor deja en revisión una marca sin `tokenIntegridad` (la app no lo
+  /// envía). Falta que ManPower confirme cuál de los dos casos aplica.
+  bool exigeIntegridad = false;
+
   /// Si la firma corresponde a la cadena que el servidor arma con el cuerpo
   /// recibido. Por defecto solo exige base64 estándar.
   bool Function(String cadena, String firma) firmaValida = (_, firma) =>
@@ -183,7 +187,7 @@ class FakeMarcacion {
     if (body['ubicacionSimulada'] == true) motivos.add('UBICACION_SIMULADA');
     if (body['tokenIntegridad'] == 'simulado-falla') {
       motivos.add('INTEGRIDAD_FALLIDA');
-    } else if (body['tokenIntegridad'] != 'simulado-ok') {
+    } else if (exigeIntegridad && body['tokenIntegridad'] != 'simulado-ok') {
       motivos.add('INTEGRIDAD_NO_DISPONIBLE');
     }
     if (biometriaRequerida == 'LOCAL' &&

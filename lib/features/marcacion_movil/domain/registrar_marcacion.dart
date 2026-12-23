@@ -64,13 +64,17 @@ class _SesionCambio implements Exception {
   const _SesionCambio();
 }
 
-/// Coordina una marca: requisitos, contexto vigente, biometría, desafío,
-/// firma, integridad y envío. No guarda estado entre marcas.
+/// Hasta cuándo sirve la huella o el rostro de una pulsación. Decisión de la
+/// app: cubre el reintento por desafío vencido, pero no una app suspendida a
+/// mitad que despierta más tarde.
+const vigenciaVerificacion = Duration(minutes: 2);
+
+/// Coordina una marca: requisitos, biometría, contexto vigente, desafío, firma
+/// y envío. No guarda estado entre marcas: cada una exige su verificación.
 class RegistrarMarcacion {
   RegistrarMarcacion({
     required this.repositorio,
     required this.firma,
-    required this.integridad,
     required this.biometria,
     required this.ubicacion,
     required this.reloj,
@@ -79,7 +83,6 @@ class RegistrarMarcacion {
 
   final MarcacionRepository repositorio;
   final ServicioFirma firma;
-  final ServicioIntegridad integridad;
   final ServicioBiometria biometria;
   final ServicioUbicacion ubicacion;
   final RelojMarcacion reloj;
@@ -119,23 +122,6 @@ class RegistrarMarcacion {
       if (sesionActual() != sesion) throw const _SesionCambio();
     }
 
-    var verificada = false;
-    var consultada = false;
-    Future<void> verificar(ContextoMarcacion contexto) async {
-      if (consultada || !contexto.requiereBiometria) return;
-      consultada = true;
-      final biometrico = await biometria.verificar();
-      vigilar();
-      verificada = switch (biometrico) {
-        ResultadoBiometria.verificada => true,
-        // Sin huella ni rostro en el teléfono se envía `NINGUNA`: a revisión.
-        ResultadoBiometria.noDisponible => false,
-        ResultadoBiometria.cancelada => throw const BiometriaNoVerificada(),
-        ResultadoBiometria.temporalmenteIndisponible =>
-          throw const BiometriaOcupada(),
-      };
-    }
-
     void exigir(ContextoMarcacion contexto, UbicacionMarcacion posicion) {
       final impedimento = impedimentoDeMarcacion(contexto, posicion);
       if (impedimento != null) throw impedimento;
@@ -147,7 +133,9 @@ class RegistrarMarcacion {
     var posicion = await _reciente(inicial);
     vigilar();
     exigir(pantalla, posicion);
-    await verificar(pantalla);
+    await _verificar();
+    vigilar();
+    final verificada = reloj.momento();
 
     // Contexto vigente justo antes del desafío. El intervalo del intento se
     // mide desde aquí, igual que su `horaServidor`: lo que tarden después los
@@ -156,13 +144,12 @@ class RegistrarMarcacion {
     final contexto = await repositorio.obtenerContexto();
     vigilar();
     exigir(contexto, posicion);
-    await verificar(contexto);
 
     final installationId = await firma.installationId();
     vigilar();
 
-    // Un envío: posición reciente, desafío propio, firma e integridad. `null`
-    // si el desafío ya venció ([ultimo]: se envía igual y decide el servidor).
+    // Un envío: posición reciente, desafío propio y firma. `null` si el desafío
+    // ya venció ([ultimo]: se envía igual y decide el servidor).
     Future<SolicitudMarcacion?> preparar({required bool ultimo}) async {
       // Los diálogos o el envío anterior pueden haberla envejecido.
       posicion = await _reciente(posicion);
@@ -175,18 +162,14 @@ class RegistrarMarcacion {
         installationId: installationId,
         ubicacion: posicion,
         fechaHoraDispositivo: reloj.momento().utc,
-        biometriaVerificada: verificada,
       );
       final firmada = await firma.firmar(peticion.cadenaCanonica);
       vigilar();
-      final token = await _token(peticion.cadenaCanonica);
-      vigilar();
+      if (verificada.tiempoHasta(reloj.momento()) > vigenciaVerificacion) {
+        throw const BiometriaNoVerificada();
+      }
       if (!ultimo && _vencido(desafio)) return null;
-      return SolicitudMarcacion(
-        peticion: peticion,
-        firma: firmada,
-        tokenIntegridad: token,
-      );
+      return SolicitudMarcacion(peticion: peticion, firma: firmada);
     }
 
     // Como mucho dos desafíos por pulsación: el segundo solo si el primero
@@ -236,14 +219,17 @@ class RegistrarMarcacion {
     return nueva;
   }
 
-  /// Un fallo de la integridad nunca impide marcar: sin token el servidor deja
-  /// la marca en revisión.
-  Future<String?> _token(String cadena) async {
-    try {
-      return await integridad.token(cadena);
-    } on Exception {
-      return null;
-    }
+  /// Sin huella o rostro verificado no hay marca.
+  Future<void> _verificar() async {
+    final error = switch (await biometria.verificar()) {
+      ResultadoBiometria.verificada => null,
+      ResultadoBiometria.cancelada => const BiometriaCancelada(),
+      ResultadoBiometria.noReconocida => const BiometriaNoVerificada(),
+      ResultadoBiometria.noDisponible => const BiometriaNoDisponible(),
+      ResultadoBiometria.ocupada => const BiometriaOcupada(),
+      ResultadoBiometria.bloqueada => const BiometriaBloqueada(),
+    };
+    if (error != null) throw error;
   }
 
   /// Solo con hora del servidor: con la del teléfono no se puede saber.

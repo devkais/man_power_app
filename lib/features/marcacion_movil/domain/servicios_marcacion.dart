@@ -14,34 +14,25 @@ abstract interface class ServicioFirma {
   Future<String> firmar(String cadena);
 }
 
-abstract interface class ServicioIntegridad {
-  /// Al abrir la pantalla (Android prepara Play Integrity). Se puede repetir y
-  /// no falla si la integridad no está disponible.
-  Future<void> preparar();
-
-  /// `tokenIntegridad` de la cadena firmada, distinto en cada llamada; `null`
-  /// si no está disponible (la marca quedará en revisión).
-  Future<String?> token(String cadenaFirmada);
-}
-
+/// Solo con [verificada] se marca.
 enum ResultadoBiometria {
   verificada,
-
-  /// El empleado canceló, no se le reconoció o el sensor quedó bloqueado por
-  /// fallos: no se marca.
   cancelada,
+  noReconocida,
 
-  /// El teléfono no tiene huella ni rostro que pedir. Se marca declarando
-  /// `NINGUNA`: el servidor la deja en revisión (`BIOMETRIA_FALTANTE`).
+  /// Sin sensor, sin huella ni rostro registrados o sin permiso para usarlos.
   noDisponible,
 
-  /// Hay sensor, pero ahora está ocupado: no se marca y se puede reintentar.
-  temporalmenteIndisponible,
+  /// El sensor está en uso: se puede reintentar enseguida.
+  ocupada,
+
+  /// Demasiados fallos: hay que desbloquear antes el celular.
+  bloqueada,
 }
 
 abstract interface class ServicioBiometria {
-  /// Lanza si la verificación no funciona en esta instalación: es un fallo
-  /// técnico, no un teléfono sin sensor, y detiene la marca.
+  /// Pide la huella o el rostro, nunca el PIN. Lanza [FalloBiometria] si la
+  /// verificación no se pudo iniciar.
   Future<ResultadoBiometria> verificar();
 }
 
@@ -83,13 +74,8 @@ abstract interface class RelojMarcacion {
 class RelojDeNegocio implements RelojMarcacion {
   const RelojDeNegocio();
 
-  static final _cronometro = Stopwatch()..start();
-
   @override
-  MomentoTelefono momento() => MomentoTelefono(
-    utc: BusinessClock.deviceNowUtc(),
-    monotonico: _cronometro.elapsed,
-  );
+  MomentoTelefono momento() => MomentoTelefono.actual();
 
   @override
   DateTime servidorUtc() => BusinessClock.nowUtc();

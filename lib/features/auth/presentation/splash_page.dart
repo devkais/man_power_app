@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/errors/app_exception.dart';
 import '../../../core/theme/tokens/app_spacing.dart';
 import '../../../core/widgets/widgets.dart';
+import 'acceso_biometrico_providers.dart';
 import 'auth_view_model.dart';
 
 /// Pantalla breve mientras se restaura la sesión guardada. Si no se pudo
@@ -31,7 +32,12 @@ class SplashPage extends ConsumerWidget {
                 const Center(child: AppLogo(width: 120, height: 64)),
                 const SizedBox(height: AppSpacing.xl),
                 if (error == null)
-                  const Center(child: CircularProgressIndicator.adaptive())
+                  // Tapado por el desbloqueo no tiene sentido que gire.
+                  Center(
+                    child: ref.watch(appBloqueadaProvider)
+                        ? null
+                        : const CircularProgressIndicator.adaptive(),
+                  )
                 else ...[
                   FeedbackBanner(
                     message: error is AppException

@@ -32,7 +32,6 @@ void main() {
     'precisionMetros': 10,
     'fechaHoraTelefono': backend.reloj.nowUtc.toIso8601String(),
     'ubicacionSimulada': false,
-    'tokenIntegridad': 'simulado-ok',
     'verificacionBiometrica': 'NINGUNA',
     'firma': 'ZmlybWEtZGUtcHJ1ZWJh',
   };
@@ -65,11 +64,8 @@ void main() {
     expect(datos(contexto)['ultimaMarca']['fuente'], 'BIOMETRICO');
     await desafio();
     final nonce = await desafio();
-    final r = await pedir(
-      'POST',
-      '/movil/marcaciones',
-      {...marca(nonce)}..remove('tokenIntegridad'),
-    );
+    backend.marcacion(1042).exigeIntegridad = true;
+    final r = await pedir('POST', '/movil/marcaciones', marca(nonce));
     expect(r.statusCode, 201);
     expect(datos(r)['estado'], 'PENDIENTE');
     backend.marcacion(1042).resolver(datos(r)['id'] as String, 'APROBADA');
@@ -130,9 +126,9 @@ void main() {
   test(
     'mezcla reloj y celular y refleja la aprobación en el reporte',
     () async {
+      backend.marcacion(1042).exigeIntegridad = true;
       final r = await pedir('POST', '/movil/marcaciones', {
         ...marca(await desafio()),
-        'tokenIntegridad': 'otro',
       });
       expect(r.statusCode, 201);
       final id = datos(r)['id'] as String;

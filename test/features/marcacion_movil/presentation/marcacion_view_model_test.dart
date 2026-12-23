@@ -113,7 +113,6 @@ void main() {
     expect(p.estado.ubicacion, isA<UbicacionLista>());
     expect(p.estado.puedeMarcar, isTrue);
     expect(p.equipo.escuchas, 1);
-    expect(p.equipo.preparaciones, 1);
   });
 
   test('sin permiso se explica antes: ni diálogo ni GPS solos', () async {
@@ -279,43 +278,56 @@ void main() {
     expect(p.envio, isA<Registrada>());
   });
 
-  test('cancelar la huella: no se envía y se puede volver a marcar', () async {
-    final p = await _crear(
-      repo: RepositorioDoble(
-        actual: contexto(biometria: BiometriaRequerida.local),
-      ),
-    );
-    p.equipo.esperaBiometria = Completer<void>();
-    p.equipo.biometriaDa = ResultadoBiometria.cancelada;
-    final envio = p.vm.marcar();
-    await pumpEventQueue();
-    expect(p.envio, isA<VerificandoBiometria>());
-    p.equipo.esperaBiometria!.complete();
-    await envio;
-    await pumpEventQueue();
-    expect((p.envio as EnvioFallido).error, isA<BiometriaNoVerificada>());
-    expect(p.veces('registrar'), 0);
-    expect(p.estado.puedeMarcar, isTrue);
-  });
+  test(
+    'cancelar la huella: vuelve a como estaba, sin aviso ni envío',
+    () async {
+      final p = await _crear();
+      p.equipo.esperaBiometria = Completer<void>();
+      p.equipo.biometriaDa = ResultadoBiometria.cancelada;
+      final envio = p.vm.marcar();
+      await pumpEventQueue();
+      expect(p.envio, isA<VerificandoBiometria>());
+      p.equipo.esperaBiometria!.complete();
+      await envio;
+      await pumpEventQueue();
+      expect((p.envio as SinEnviar).aviso, isNull);
+      expect(p.veces('registrar'), 0);
+      expect(p.estado.puedeMarcar, isTrue);
+    },
+  );
 
-  test('biometría ocupada: sin envío ni recarga, y se reintenta', () async {
-    final p = await _crear(
-      repo: RepositorioDoble(
-        actual: contexto(biometria: BiometriaRequerida.local),
-      ),
-    );
-    final antes = p.veces('contexto');
-    p.equipo.biometriaDa = ResultadoBiometria.temporalmenteIndisponible;
-    await p.marcar();
-    expect((p.envio as EnvioFallido).error, isA<BiometriaOcupada>());
-    expect(p.veces('desafio') + p.veces('registrar'), 0);
-    expect(p.veces('contexto'), antes);
-    expect(p.estado.puedeMarcar, isTrue);
+  for (final (biometria, tipo) in [
+    (ResultadoBiometria.noReconocida, isA<BiometriaNoVerificada>()),
+    (ResultadoBiometria.noDisponible, isA<BiometriaNoDisponible>()),
+    (ResultadoBiometria.ocupada, isA<BiometriaOcupada>()),
+    (ResultadoBiometria.bloqueada, isA<BiometriaBloqueada>()),
+  ]) {
+    test('biometría ${biometria.name}: sin envío ni recarga, y se '
+        'reintenta', () async {
+      final p = await _crear();
+      final antes = p.veces('contexto');
+      p.equipo.biometriaDa = biometria;
+      await p.marcar();
+      expect((p.envio as EnvioFallido).error, tipo);
+      expect(p.veces('desafio') + p.veces('registrar'), 0);
+      expect(p.veces('contexto'), antes);
+      expect(p.estado.puedeMarcar, isTrue);
 
-    p.equipo.biometriaDa = ResultadoBiometria.verificada;
+      p.equipo.biometriaDa = ResultadoBiometria.verificada;
+      await p.marcar();
+      expect(p.envio, isA<Registrada>());
+      expect(p.veces('registrar'), 1);
+    });
+  }
+
+  test('cada marca pide su propia huella; abrir la hoja, no', () async {
+    final p = await _crear();
+    expect(p.equipo.biometrias, 0);
+    p.repo.respuestas.add(resultado(EstadoMarca.valida));
     await p.marcar();
-    expect(p.envio, isA<Registrada>());
-    expect(p.veces('registrar'), 1);
+    await p.marcar();
+    expect(p.veces('registrar'), 2);
+    expect(p.equipo.biometrias, 2);
   });
 
   for (final estado in [
@@ -506,12 +518,7 @@ void main() {
 
   test('otra sesión durante la huella: no usa la red', () async {
     final equipo = FakeDeviceServices()..esperaBiometria = Completer<void>();
-    final p = await _crear(
-      repo: RepositorioDoble(
-        actual: contexto(biometria: BiometriaRequerida.local),
-      ),
-      equipo: equipo,
-    );
+    final p = await _crear(equipo: equipo);
     final envio = p.vm.marcar();
     await pumpEventQueue();
     await p.otraSesion();

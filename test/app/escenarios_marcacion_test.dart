@@ -19,6 +19,7 @@ import 'package:man_power_app/core/notifications/local_notifications.dart';
 import 'package:man_power_app/core/storage/token_storage.dart';
 import 'package:man_power_app/core/utils/business_clock.dart';
 import 'package:man_power_app/core/widgets/widgets.dart';
+import 'package:man_power_app/features/marcacion_movil/domain/servicios_marcacion.dart';
 import 'package:man_power_app/features/marcacion_movil/domain/ubicacion_marcacion.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -174,17 +175,44 @@ const _mostrar = [
 ];
 
 void main() {
-  testWidgets('escenario 4: integridad no disponible → PENDIENTE', (
+  testWidgets('escenario 4: el servidor exige integridad → PENDIENTE', (
     tester,
   ) async {
-    final app = _App(equipo: FakeDeviceServices()..tokenIntegridad = null);
+    final app = _App();
+    app.backend.marcacion(1042).exigeIntegridad = true;
     await app.entrar(tester);
     await _marcar(tester);
-    final cuerpo = app.red.de('/movil/marcaciones').single.body! as Map;
-    expect(cuerpo.containsKey('tokenIntegridad'), isFalse);
     expect(app.ultimaMarca['estado'], 'PENDIENTE');
     expect(app.ultimaMarca['motivos'], ['INTEGRIDAD_NO_DISPONIBLE']);
     expect(find.textContaining('Marca enviada a revisión'), findsOneWidget);
+  });
+
+  testWidgets('el contexto no pide biometría: se exige igual y se declara', (
+    tester,
+  ) async {
+    final app = _App();
+    expect(app.backend.marcacion(1042).biometriaRequerida, 'NINGUNA');
+    await app.entrar(tester);
+    await _marcar(tester);
+    expect(app.equipo.biometrias, 1);
+    final cuerpo = app.red.de('/movil/marcaciones').single.body! as Map;
+    expect(cuerpo['verificacionBiometrica'], 'LOCAL');
+    expect(cuerpo, isNot(contains('tokenIntegridad')));
+    expect(app.ultimaMarca['estado'], 'VALIDA');
+  });
+
+  testWidgets('celular sin huella ni rostro: no se envía nada', (tester) async {
+    final app = _App(
+      equipo: FakeDeviceServices()
+        ..biometriaDa = ResultadoBiometria.noDisponible,
+    );
+    await app.entrar(tester);
+    await _marcar(tester);
+    expect(
+      find.text('Activa la huella o el rostro en Ajustes para marcar.'),
+      findsOneWidget,
+    );
+    expect(app.envios, 0);
   });
 
   testWidgets('escenario 5: precisión insuficiente → PENDIENTE', (
@@ -232,17 +260,6 @@ void main() {
     expect(app.ultimaMarca['motivos'], ['FUERA_DE_RADIO']);
     expect(find.textContaining('estás a 420 m'), findsWidgets);
     expect(find.textContaining('Marca registrada a las'), findsNothing);
-  });
-
-  testWidgets('escenario 8: integridad fallida → RECHAZADA', (tester) async {
-    final app = _App(
-      equipo: FakeDeviceServices()..tokenIntegridad = 'simulado-falla',
-    );
-    await app.entrar(tester);
-    await _marcar(tester);
-    expect(app.ultimaMarca['estado'], 'RECHAZADA');
-    expect(app.ultimaMarca['motivos'], ['INTEGRIDAD_FALLIDA']);
-    expect(find.textContaining('No se registró: el celular'), findsOneWidget);
   });
 
   testWidgets('escenario 10: dos marcas seguidas → la segunda no se guarda', (

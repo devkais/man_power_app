@@ -259,7 +259,6 @@ void main() {
       expect(c.habilitada, isTrue);
       expect(c.geocercas.single.radioMetros, 80);
       expect(c.geocercas.single.precisionMaximaMetros, 30);
-      expect(c.requiereBiometria, isFalse);
       expect(c.horarioHoy.single.inicio, const ClockTime(hour: 8, minute: 0));
       expect(c.ultimaMarca, isNull);
     });
@@ -292,9 +291,6 @@ void main() {
           },
         }),
       );
-      expect(c.biometria, BiometriaRequerida.desconocida);
-      expect(c.biometriaCodigo, 'REMOTA');
-      expect(c.requiereBiometria, isTrue);
       expect(c.horarioHoy, isEmpty);
       expect(c.ultimaMarca!.fuenteCodigo, 'RELOJ_NUEVO');
       expect(c.ultimaMarca!.estadoCodigo, 'EN_AUDITORIA');

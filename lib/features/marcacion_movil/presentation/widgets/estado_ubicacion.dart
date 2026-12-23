@@ -87,7 +87,7 @@ class AccionMarcar extends StatelessWidget {
         advierte: true,
         icono: Icons.hourglass_top_rounded,
         boton: switch (estado.envio) {
-          VerificandoBiometria() => 'Confirma tu huella o rostro',
+          VerificandoBiometria() => 'Verificando identidad…',
           Enviando() => 'Registrando…',
           _ => 'Preparando…',
         },

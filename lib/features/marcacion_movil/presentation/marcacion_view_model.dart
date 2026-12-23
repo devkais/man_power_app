@@ -38,7 +38,6 @@ class MarcacionViewModel extends Notifier<MarcacionState> {
   EstadoUbicacion _estado = const UbicacionSinComprobar();
   UbicacionMarcacion? _posicion;
   bool _primerPlano = true;
-  bool _integridadPreparada = false;
   bool _sinEmpleado = false;
 
   @override
@@ -49,7 +48,6 @@ class MarcacionViewModel extends Notifier<MarcacionState> {
     );
     _sinEmpleado = tieneEmpleado == false;
     _estado = const UbicacionSinComprobar();
-    _integridadPreparada = false;
     ref.onDispose(_detener);
     // Sin empleado vinculado no hay nada que pedir.
     if (_sinEmpleado) {
@@ -117,10 +115,6 @@ class MarcacionViewModel extends Notifier<MarcacionState> {
     final contexto = _contexto;
     if (contexto != null) {
       if (contexto.habilitada && contexto.geocercas.isNotEmpty) {
-        if (!_integridadPreparada) {
-          _integridadPreparada = true;
-          unawaited(ref.read(servicioIntegridadProvider).preparar());
-        }
         // Lo que falta solo se revisa cuando el empleado hace algo.
         if (_estado is! UbicacionBloqueada && _estado is! PermisoPendiente) {
           unawaited(_encender());
@@ -233,8 +227,12 @@ class MarcacionViewModel extends Notifier<MarcacionState> {
   /// Vuelve al primer plano (quizá desde Ajustes, o tras caducar «solo esta
   /// vez»): contexto y permiso de nuevo, sin preguntar. Un resultado que ya se
   /// había visto se retira; uno que llegó mientras tanto se muestra ahora.
+  ///
+  /// La sesión pudo terminar mientras tanto, con la hoja aún montada: entonces
+  /// no hay nada que reanudar.
   void alVolver() {
     if (_sinEmpleado || _primerPlano) return;
+    if (ref.read(authViewModelProvider).value == null) return;
     ref.read(envioMarcacionViewModelProvider.notifier).olvidarSiVisto();
     _primerPlano = true;
     ref.invalidate(contextoMarcacionProvider);

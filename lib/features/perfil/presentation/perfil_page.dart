@@ -17,11 +17,13 @@ import '../../asistencias/public/domain.dart';
 import '../../asistencias/public/providers.dart';
 import '../../auth/public/domain.dart';
 import '../../auth/public/providers.dart';
+import '../../auth/public/ui.dart';
 import '../../avisos/presentation/avisos_providers.dart';
 import '../../avisos/presentation/bandeja_sheet.dart';
 import '../../vacaciones/public/providers.dart';
 import 'recordatorios_sync.dart';
 import 'recordatorios_view_model.dart';
+import 'salir_sheet.dart';
 
 class PerfilPage extends ConsumerWidget {
   const PerfilPage({super.key});
@@ -43,7 +45,7 @@ class PerfilPage extends ConsumerWidget {
         topPadding: AppSpacing.sm,
         children: [
           _Encabezado(usuario: usuario, hoy: hoy),
-          const _Apariencia(),
+          const _Preferencias(),
           const _Asistente(),
           _RecordatoriosSection(hoy: hoy),
           _Cuenta(usuario: usuario),
@@ -157,14 +159,15 @@ class _Encabezado extends ConsumerWidget {
   }
 }
 
-class _Apariencia extends StatelessWidget {
-  const _Apariencia();
+class _Preferencias extends StatelessWidget {
+  const _Preferencias();
 
   @override
   Widget build(BuildContext context) {
     return const GroupedList(
-      header: 'Apariencia',
+      header: 'Preferencias',
       children: [
+        FilaAccesoBiometrico(),
         GroupedTile(
           icon: Icons.dark_mode_outlined,
           title: 'Modo oscuro',
@@ -307,14 +310,26 @@ class _Cuenta extends ConsumerWidget {
   final Usuario usuario;
 
   Future<void> _cerrarSesion(BuildContext context, WidgetRef ref) async {
-    final confirmar = await showConfirmDialog(
-      context,
-      title: '¿Cerrar sesión?',
-      message: 'Tendrás que ingresar de nuevo.',
-      confirmLabel: 'Cerrar sesión',
-      destructive: true,
-    );
-    if (confirmar) await ref.read(authViewModelProvider.notifier).signOut();
+    // Con huella o rostro, bloquear suele bastar y conserva la sesión.
+    final opcion = ref.read(accesoBiometricoProvider).activo
+        ? await showSalirSheet(context)
+        : await showConfirmDialog(
+            context,
+            title: '¿Cerrar sesión?',
+            message: 'Tendrás que ingresar de nuevo.',
+            confirmLabel: 'Cerrar sesión',
+            destructive: true,
+          )
+        ? OpcionSalir.cerrarSesion
+        : null;
+    switch (opcion) {
+      case OpcionSalir.bloquear:
+        ref.read(accesoBiometricoProvider.notifier).bloquear();
+      case OpcionSalir.cerrarSesion:
+        await ref.read(authViewModelProvider.notifier).signOut();
+      case null:
+        break;
+    }
   }
 
   @override

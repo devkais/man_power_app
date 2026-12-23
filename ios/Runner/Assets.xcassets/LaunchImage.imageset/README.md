@@ -1,12 +1,16 @@
 # Pantalla de arranque de iOS
 
-Al abrir KAIS en iOS se ven dos pantallas seguidas:
+Al abrir KAIS en iOS se ven dos pantallas seguidas, o tres si se activó el
+acceso con huella o rostro:
 
 ```text
 Toque en el icono
       │
       ▼
 LaunchScreen.storyboard   (nativa: la muestra iOS mientras carga la app)
+      │
+      ▼
+DesbloqueoPage            (Flutter: solo con el acceso con huella o rostro activado)
       │
       ▼
 SplashPage                (Flutter: logo de KAIS mientras se restaura la sesión)
@@ -28,6 +32,11 @@ SplashPage                (Flutter: logo de KAIS mientras se restaura la sesión
   el logo de KAIS (`AppLogo`) y un indicador de carga, con el tema de la app.
   Si no se puede recuperar la sesión, muestra el error con «Reintentar» e «Ir
   al inicio de sesión».
+- Con el acceso con huella o rostro activado y una sesión guardada, antes se ve
+  [`DesbloqueoPage`](../../../../lib/features/auth/presentation/desbloqueo_page.dart);
+  la sesión no se restaura hasta desbloquear. «Usar contraseña» va directo al
+  Login. Ver la sección 6.9 del
+  [README principal](../../../../README.md).
 
 ## Qué archivo cambiar
 
