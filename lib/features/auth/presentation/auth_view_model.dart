@@ -39,7 +39,8 @@ final equipoRepositoryProvider = Provider<EquipoRepository>(
 /// guardado se conserva y el splash ofrece reintentar ([omitirRestauracion]
 /// lleva al login).
 ///
-/// Con el acceso biométrico activo, el token guardado no se lee hasta que
+/// Con el acceso biométrico activo solo se comprueba si hay un token guardado:
+/// la sesión no se establece ni se usa la red hasta que
 /// [AccesoBiometricoViewModel] lo autoriza.
 ///
 /// El token, su identidad lógica y su almacenamiento los administra
@@ -70,6 +71,15 @@ class AuthViewModel extends AsyncNotifier<Usuario?> {
     });
 
     final operacion = ++_operacion;
+    if (await _acceso.esDeOtraInstalacion()) {
+      // Antes de que un login prepare la identidad nueva: después ya no se
+      // sabría que el token es de la instalación anterior.
+      _acceso.alCerrarSesion();
+      unawaited(_cancelarRecordatorios());
+      if (await _cerrarLocal() && ref.mounted) await _acceso.olvidar();
+      return null;
+    }
+    if (operacion != _operacion) return null;
     if (!await _acceso.autorizarRestauracion()) return null;
     if (operacion != _operacion) return null;
     final token = await _sesion.restaurar();
@@ -276,6 +286,7 @@ class AuthViewModel extends AsyncNotifier<Usuario?> {
     // permiso) no retrasa ni impide el resto del cierre.
     final recordatorios = _cancelarRecordatorios();
     final asegurada = await cierre;
+    if (asegurada && ref.mounted) await _acceso.olvidar();
     if (token != null) {
       try {
         await _repo.signOut(token);
@@ -285,11 +296,11 @@ class AuthViewModel extends AsyncNotifier<Usuario?> {
       }
     }
     // El almacén pudo recuperarse mientras respondía el servidor.
-    if (!asegurada &&
-        await _sesion.completarCierre() &&
-        ref.mounted &&
-        operacion == _operacion) {
-      ref.read(motivoCierreSesionProvider.notifier).olvidar();
+    if (!asegurada && await _sesion.completarCierre() && ref.mounted) {
+      await _acceso.olvidar();
+      if (operacion == _operacion) {
+        ref.read(motivoCierreSesionProvider.notifier).olvidar();
+      }
     }
     await recordatorios;
   }

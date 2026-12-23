@@ -64,8 +64,10 @@ abstract interface class AccesoBiometricoRepository {
   /// Lanza si no se borró.
   Future<void> desactivar();
 
-  /// `false` solo si consta que se activó en otra instalación.
-  Future<bool> esDeEstaInstalacion();
+  /// `true` si consta que lo guardado en el celular es de otra instalación, o
+  /// si la preferencia está dañada: no se sabe si la sesión estaba protegida.
+  /// Lanza si está desactivado y no se pudo averiguar.
+  Future<bool> esDeOtraInstalacion();
 
   bool ofertaRechazada(int usuarioId);
   Future<void> rechazarOferta(int usuarioId);

@@ -21,6 +21,9 @@ import 'liquid_blob.dart';
 ///    );
 ///    ```
 ///
+/// Si la app deja el primer plano se corta: la captura muestra la pantalla
+/// anterior por encima de todo, también de lo que oculta datos privados.
+///
 /// Si el sistema pide reducir el movimiento se hace un fundido suave.
 abstract final class ThemeTransition {
   /// Ejecuta [apply] (que debe cambiar el tema) dentro de la transición,
@@ -85,7 +88,7 @@ class ThemeTransitionHost extends StatefulWidget {
 enum _Mode { liquid, fade }
 
 class _ThemeTransitionHostState extends State<ThemeTransitionHost>
-    with SingleTickerProviderStateMixin {
+    with SingleTickerProviderStateMixin, WidgetsBindingObserver {
   final _boundaryKey = GlobalKey(debugLabel: 'theme-transition-boundary');
   late final AnimationController _controller = AnimationController(vsync: this);
 
@@ -120,7 +123,25 @@ class _ThemeTransitionHostState extends State<ThemeTransitionHost>
   bool get _running => _snapshot != null;
 
   @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state != AppLifecycleState.resumed) _cortar();
+  }
+
+  void _cortar() {
+    if (!_running) return;
+    _controller.stop(canceled: true);
+    _finish();
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _controller.dispose();
     _snapshot?.dispose();
     super.dispose();
@@ -193,10 +214,7 @@ class _ThemeTransitionHostState extends State<ThemeTransitionHost>
           // Si la pantalla rota o cambia de tamaño a mitad de la transición,
           // la captura ya no coincide: se termina de inmediato.
           if (_running && _snapshotSize != constraints.biggest) {
-            WidgetsBinding.instance.addPostFrameCallback((_) {
-              _controller.stop(canceled: true);
-              _finish();
-            });
+            WidgetsBinding.instance.addPostFrameCallback((_) => _cortar());
           }
           return Stack(
             fit: StackFit.expand,

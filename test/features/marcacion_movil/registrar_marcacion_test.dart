@@ -12,8 +12,10 @@ void main() {
   late RepositorioDoble repo;
   late TelefonoDoble telefono;
   Object? sesion;
+  Future<void>? renovacion;
 
   setUp(() {
+    renovacion = null;
     repo = RepositorioDoble();
     telefono = TelefonoDoble();
     sesion = 'sesion-1';
@@ -26,6 +28,7 @@ void main() {
     ubicacion: telefono,
     reloj: telefono,
     sesionActual: () => sesion,
+    renovacionEnCurso: () => renovacion,
   );
 
   Future<DesenlaceMarcacion> marcar([ContextoMarcacion? pantalla]) =>
@@ -380,6 +383,55 @@ void main() {
       expect(repo.enviadas, isEmpty);
     },
   );
+
+  void pasan(int segundos) => telefono.dispositivo = telefono.dispositivo.add(
+    Duration(seconds: segundos),
+  );
+
+  test('un desafío lento envejece la posición: se firma otra', () async {
+    repo.alDesafiar = () {
+      if (telefono.posiciones > 0) return;
+      telefono.latitud = centro.latitud + 0.0001;
+      pasan(31);
+    };
+    expect(await marcar(), isA<MarcacionRegistrada>());
+    expect(telefono.posiciones, 1);
+    expect(repo.enviadas.single.peticion.latitudTexto, '-17.783200');
+    expect(repo.llamadas, ['contexto', 'desafio', 'registrar']);
+  });
+
+  test('envejece al firmar: se prepara otro envío completo', () async {
+    var firmas = 0;
+    telefono.alFirmar = () {
+      if (firmas++ == 0) pasan(31);
+    };
+    expect(await marcar(), isA<MarcacionRegistrada>());
+    expect(repo.enviadas.single.peticion.nonce, 'nonce-2');
+    expect(repo.enviadas.single.firma, 'firma002');
+    expect(telefono.posiciones, 1);
+  });
+
+  test('envejece las dos veces: no se envía', () async {
+    telefono.alFirmar = () => pasan(31);
+    expect(await error(), isA<UbicacionNoDisponible>());
+    expect(repo.enviadas, isEmpty);
+  });
+
+  test('envejece esperando la renovación de la sesión: otro envío', () async {
+    telefono.alFirmar = () => renovacion = Future(() {
+      pasan(31);
+      renovacion = null;
+      telefono.alFirmar = null;
+    });
+    expect(await marcar(), isA<MarcacionRegistrada>());
+    expect(repo.enviadas.single.peticion.nonce, 'nonce-2');
+  });
+
+  test('la sesión termina esperando la renovación: se descarta', () async {
+    telefono.alFirmar = () => renovacion = Future(() => sesion = 'otra');
+    expect(await marcar(), isA<MarcacionDescartada>());
+    expect(repo.enviadas, isEmpty);
+  });
 
   for (final (biometria, tipo) in [
     (ResultadoBiometria.cancelada, isA<BiometriaCancelada>()),

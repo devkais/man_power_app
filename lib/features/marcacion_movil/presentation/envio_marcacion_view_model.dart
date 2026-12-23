@@ -229,6 +229,13 @@ final envioMarcacionViewModelProvider =
       EnvioMarcacionViewModel.new,
     );
 
+/// Hay una marca enviada que no se sabe si llegó: conviene avisar antes de
+/// terminar la sesión.
+final marcaPorConfirmarProvider = Provider<bool>(
+  (ref) =>
+      ref.watch(envioMarcacionViewModelProvider.select((e) => e.sinResolver)),
+);
+
 /// Los días del intento por confirmar; `null` si no hay ninguno.
 PeriodoAsistencia? _periodoDelIntento(EnvioMarcacion envio, DateTime hoy) =>
     switch (envio) {

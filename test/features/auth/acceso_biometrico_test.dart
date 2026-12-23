@@ -4,11 +4,14 @@ import 'dart:ui' show AppLifecycleState;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:local_auth/local_auth.dart';
+import 'package:man_power_app/core/errors/app_exception.dart';
 import 'package:man_power_app/core/network/api_transport.dart';
 import 'package:man_power_app/core/network/network_providers.dart';
 import 'package:man_power_app/core/platform/device_providers.dart';
 import 'package:man_power_app/core/platform/local_biometrics.dart';
+import 'package:man_power_app/core/storage/installation_storage.dart';
 import 'package:man_power_app/core/storage/preferences.dart';
+import 'package:man_power_app/core/storage/session_restore_lock.dart';
 import 'package:man_power_app/core/utils/business_clock.dart';
 import 'package:man_power_app/core/utils/momento_telefono.dart';
 import 'package:man_power_app/features/auth/data/local_acceso_biometrico_repository.dart';
@@ -16,7 +19,10 @@ import 'package:man_power_app/features/auth/domain/acceso_biometrico.dart';
 import 'package:man_power_app/features/auth/presentation/acceso_biometrico_providers.dart';
 import 'package:man_power_app/features/auth/presentation/acceso_biometrico_state.dart';
 import 'package:man_power_app/features/auth/presentation/acceso_biometrico_view_model.dart';
+import 'package:man_power_app/features/auth/domain/politica_sesion.dart';
+import 'package:man_power_app/features/auth/presentation/auth_providers.dart';
 import 'package:man_power_app/features/auth/presentation/auth_view_model.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../support/fake_local_auth.dart';
 import '../../support/reloj_negocio.dart';
@@ -29,11 +35,11 @@ class _Prueba {
   late ProviderContainer c;
 
   /// Abre la app (otra vez): la memoria se pierde y lo guardado sigue.
-  Future<void> abrir() async {
+  Future<void> abrir({SessionRestoreLock? senal}) async {
     c = ProviderContainer(
       retry: (_, _) => null,
       overrides: [
-        ...await celular.overrides(),
+        ...await celular.overrides(senal: senal),
         localBiometricsProvider.overrideWithValue(LocalBiometrics(sensor)),
         relojAccesoProvider.overrideWithValue(
           () => MomentoTelefono(
@@ -95,6 +101,12 @@ class _Prueba {
   ]);
 
   int peticiones(String ruta) => celular.red.de(ruta).length;
+}
+
+/// La señal de restauración no se puede guardar.
+class _SenalRota extends MemoryRestoreLock {
+  @override
+  Future<void> activate() async => throw StateError('sin espacio');
 }
 
 void main() {
@@ -378,6 +390,142 @@ void main() {
     expect(p.estado, isA<AccesoDesactivado>());
   });
 
+  group('cierre a medias', () {
+    test('la preferencia se borra después de asegurar el token', () async {
+      await p.activado();
+      final escritura = Completer<void>();
+      p.celular.token.retencion = escritura.future;
+      // Una escritura del token sigue pendiente al salir.
+      unawaited(
+        p.c.read(sessionTokenProvider.notifier).renovar(() async => 'nuevo'),
+      );
+      await pumpEventQueue();
+      unawaited(p.auth.signOut());
+      await pumpEventQueue();
+      expect(p.usuario, isNull);
+      expect(p.cobertura, CoberturaAcceso.ninguna);
+      expect(p.preferencia, isNotNull);
+
+      escritura.complete();
+      await pumpEventQueue();
+      expect(await p.celular.token.read(), isNull);
+      expect(p.preferencia, isNull);
+    });
+
+    test('si no se pudo cerrar, al reabrir sigue protegida', () async {
+      final senal = _SenalRota();
+      await p.abrir(senal: senal);
+      await p.entrar();
+      await p.acceso.activar();
+      p.celular.token.borradosFallidos = 99;
+      await p.auth.signOut();
+      expect(
+        p.c.read(motivoCierreSesionProvider),
+        MotivoCierreSesion.sesionSinBorrar,
+      );
+      expect(p.preferencia, isNotNull);
+
+      await p.abrir(senal: senal);
+      expect(p.cobertura, CoberturaAcceso.bloqueo);
+      expect(p.usuario, isNull);
+    });
+
+    test('un cierre lento no toca lo que activó quien entró después', () async {
+      await p.activado();
+      final salida = Completer<void>();
+      p.celular.token.retencion = salida.future;
+      unawaited(
+        p.c.read(sessionTokenProvider.notifier).renovar(() async => 'nuevo'),
+      );
+      await pumpEventQueue();
+      final cierre = p.auth.signOut();
+      final ingreso = p.entrar('jperez');
+      await pumpEventQueue();
+      p.celular.token.retencion = null;
+      salida.complete();
+      await ingreso;
+      await p.acceso.activar();
+      await cierre;
+      await pumpEventQueue();
+      expect(p.usuario, 'jperez');
+      expect(p.preferencia, isNotNull);
+      expect(p.estado, isA<AccesoDesbloqueado>());
+    });
+
+    test('salir y volver a entrar enseguida no hereda el acceso', () async {
+      await p.activado();
+      p.acceso.alCerrarSesion();
+      await p.entrar();
+      expect(p.estado, isA<AccesoDesactivado>());
+      expect(p.preferencia, isNull);
+    });
+  });
+
+  group('reinstalación en iPhone', () {
+    late MemoryInstallationMarkerStore marca;
+    setUp(() {
+      marca = MemoryInstallationMarkerStore();
+      p.celular.marca = marca;
+    });
+
+    /// El Keychain sobrevive; las preferencias, no.
+    Future<void> reinstalar() async {
+      marca.value = null;
+      await (await SharedPreferences.getInstance()).clear();
+      await p.abrir();
+    }
+
+    test('el token anterior no se restaura', () async {
+      await p.activado();
+      final antes = p.peticiones('/auth/me');
+      await reinstalar();
+      expect(p.usuario, isNull);
+      expect(p.c.read(authViewModelProvider).hasValue, isTrue);
+      expect(await p.celular.token.read(), isNull);
+      expect(p.peticiones('/auth/me'), antes);
+    });
+
+    test(
+      'tampoco tras un login fallido, que ya marca la instalación',
+      () async {
+        await p.activado();
+        await reinstalar();
+        await p.c.read(installationStorageProvider).ensureIdentity();
+        await expectLater(
+          p.auth.signIn('mgarcia', 'incorrecta'),
+          throwsA(isA<AppException>()),
+        );
+        expect(marca.value, isNotNull);
+        await p.abrir();
+        expect(p.usuario, isNull);
+      },
+    );
+
+    test('actualizar la app conserva sesión, identidad y acceso', () async {
+      await p.activado();
+      final id = p.celular.installationId;
+      await p.abrir();
+      expect(p.cobertura, CoberturaAcceso.bloqueo);
+      await p.acceso.desbloquear();
+      await pumpEventQueue();
+      expect(p.usuario, 'mgarcia');
+      expect(p.celular.installationId, id);
+    });
+
+    test('si no se puede saber, se reintenta y no se borra nada', () async {
+      await p.abrir();
+      await p.entrar();
+      p.celular.identidad.readError = StateError('bloqueado');
+      await p.abrir();
+      expect(p.c.read(authViewModelProvider).hasError, isTrue);
+      expect(await p.celular.token.read(), isNotNull);
+      p.celular.identidad.readError = null;
+      p.c.invalidate(authViewModelProvider);
+      await pumpEventQueue();
+      expect(p.usuario, 'mgarcia');
+    });
+  });
+
   test('entrar con otra cuenta elimina la asociación anterior', () async {
     await p.activado();
     p.acceso.bloquear();
@@ -409,17 +557,38 @@ void main() {
     expect(p.estado, isA<AccesoDesactivado>());
   });
 
-  test('activado en otra instalación: no vale aquí', () async {
+  test('un fallo técnico del sensor no retira el acceso', () async {
     await p.activado();
-    await p.c
-        .read(sharedPreferencesProvider)
-        .setString(LocalAccesoBiometricoRepository.clave, '3|otra');
-    await p.abrir();
+    p.acceso.bloquear();
+    p.sensor.respuesta = const LocalAuthException(
+      code: LocalAuthExceptionCode.deviceError,
+    );
     await p.acceso.desbloquear();
-    await pumpEventQueue();
-    expect(p.usuario, 'mgarcia');
-    expect(p.preferencia, isNull);
+    expect(p.estado, isA<AccesoConError>());
+    p.auth.usarContrasena();
+    await p.entrar();
+    expect(p.estado, isA<AccesoDesbloqueado>());
+    expect(p.preferencia, isNotNull);
   });
+
+  for (final (caso, valor) in [
+    ('activado en otra instalación', '3|otra'),
+    ('preferencia dañada', '3'),
+    ('preferencia dañada sin instalación', '3|'),
+  ]) {
+    test('$caso: se pide la contraseña', () async {
+      await p.activado();
+      await p.c
+          .read(sharedPreferencesProvider)
+          .setString(LocalAccesoBiometricoRepository.clave, valor);
+      await p.abrir();
+      expect(p.usuario, isNull);
+      expect(p.cobertura, CoberturaAcceso.ninguna);
+      expect(p.preferencia, isNull);
+      expect(await p.celular.token.read(), isNull);
+      expect(p.sensor.dialogos, 0);
+    });
+  }
 
   group('oferta', () {
     test('una vez por ingreso y nunca más tras «Ahora no»', () async {

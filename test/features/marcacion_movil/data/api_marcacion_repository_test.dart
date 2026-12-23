@@ -72,6 +72,7 @@ void main() {
       biometria: telefono,
       ubicacion: telefono,
       reloj: telefono,
+      renovacionEnCurso: () => null,
       sesionActual: () => 1,
     );
   }

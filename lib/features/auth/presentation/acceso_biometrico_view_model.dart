@@ -70,6 +70,9 @@ class AccesoBiometricoViewModel extends Notifier<AccesoBiometricoState> {
   /// El último desbloqueo falló porque el celular ya no tiene biometría.
   bool _sinBiometria = false;
 
+  /// Se cerró la sesión y falta borrar la preferencia ([olvidar]).
+  bool _porOlvidar = false;
+
   bool _ofrecer = false;
   bool _cambiando = false;
 
@@ -83,9 +86,18 @@ class AccesoBiometricoViewModel extends Notifier<AccesoBiometricoState> {
 
   // ── Sesión (lo llama `AuthViewModel`) ───────────────────────────────────
 
-  /// Antes de leer el token guardado. Espera el desbloqueo si hace falta;
+  /// Lo guardado es de otra instalación: no se restaura (ver
+  /// [AccesoBiometricoRepository.esDeOtraInstalacion]).
+  Future<bool> esDeOtraInstalacion() => _repo.esDeOtraInstalacion();
+
+  /// Antes de establecer la sesión guardada. Espera el desbloqueo si hace falta;
   /// `false`: no hay sesión que restaurar o se prefirió la contraseña.
   Future<bool> autorizarRestauracion() async {
+    // Las preferencias pudieron verse vacías al arrancar (iOS, antes del primer
+    // desbloqueo del teléfono).
+    if (state is AccesoDesactivado && _repo.asociacion != null) {
+      state = const AccesoBloqueado(comprobando: true);
+    }
     if (!state.bloquea) return true;
     if (state case AccesoBloqueado(comprobando: true)) {
       bool haySesion;
@@ -108,11 +120,8 @@ class AccesoBiometricoViewModel extends Notifier<AccesoBiometricoState> {
   void alRestaurar(int usuarioId) {
     _usuarioId = usuarioId;
     final asociacion = _repo.asociacion;
-    if (asociacion == null) return;
-    if (asociacion.usuarioId != usuarioId) {
+    if (asociacion != null && asociacion.usuarioId != usuarioId) {
       unawaited(_quitar());
-    } else {
-      unawaited(_comprobarInstalacion());
     }
   }
 
@@ -123,7 +132,7 @@ class AccesoBiometricoViewModel extends Notifier<AccesoBiometricoState> {
     _soltarArranque(false);
     final asociacion = _repo.asociacion;
     // Sin biometría en el celular, el acceso solo dejaría a la persona fuera.
-    if (asociacion?.usuarioId == usuarioId && !_sinBiometria) {
+    if (asociacion?.usuarioId == usuarioId && !_sinBiometria && !_porOlvidar) {
       state = const AccesoDesbloqueado();
       unawaited(_comprobarInstalacion());
     } else {
@@ -131,17 +140,29 @@ class AccesoBiometricoViewModel extends Notifier<AccesoBiometricoState> {
       state = const AccesoDesactivado();
     }
     _sinBiometria = false;
+    _porOlvidar = false;
     _ofrecer = !state.activo && !_repo.ofertaRechazada(usuarioId);
   }
 
-  /// Cierre de sesión definitivo: el acceso termina con ella.
+  /// Cierre de sesión definitivo: el acceso termina con ella. Lo guardado se
+  /// borra después, con [olvidar].
   void alCerrarSesion() {
     _episodio++;
     _usuarioId = null;
     _ofrecer = false;
     _sinBiometria = false;
+    _porOlvidar = true;
+    state = const AccesoDesactivado();
     _soltarArranque(false);
-    unawaited(_quitar());
+  }
+
+  /// La sesión cerrada ya no puede restaurarse: recién entonces se borra la
+  /// preferencia. Si se borrara antes y la app terminara a medias, al abrirla
+  /// se entraría sin verificar. No toca la de quien haya entrado después.
+  Future<void> olvidar() async {
+    if (!_porOlvidar) return;
+    _porOlvidar = false;
+    await _quitar();
   }
 
   /// «Usar contraseña» al abrir la app: la restauración se abandona. `false`
@@ -172,7 +193,7 @@ class AccesoBiometricoViewModel extends Notifier<AccesoBiometricoState> {
 
   Future<void> _comprobarInstalacion() async {
     final episodio = _episodio;
-    if (await _repo.esDeEstaInstalacion()) return;
+    if (!await _repo.esDeOtraInstalacion()) return;
     if (ref.mounted && episodio == _episodio) await _quitar();
   }
 

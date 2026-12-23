@@ -216,6 +216,16 @@ class InstallationStorage {
   /// lanza [InstallationException] si no se pudo leer.
   Future<String?> currentInstallationId() => _readId();
 
+  /// `true` solo si consta que lo guardado es de una instalación anterior: en
+  /// iOS el Keychain sobrevive y la marca no. No crea ni repara nada. Lanza
+  /// [InstallationException] si no se pudo leer (p. ej. antes del primer
+  /// desbloqueo del teléfono).
+  Future<bool> isFromPreviousInstall() async {
+    if (_marker == null) return false;
+    final id = await _readId();
+    return id != null && !await _markerMatches(id);
+  }
+
   Future<InstallationIdentity> _ensure() async {
     final storedId = await _readId();
     final status = await _readKeyStatus();

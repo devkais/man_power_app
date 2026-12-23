@@ -19,6 +19,7 @@ class LocalAccesoBiometricoRepository implements AccesoBiometricoRepository {
     final partes = _prefs.getString(clave)?.split('|');
     final usuarioId = int.tryParse(partes?.first ?? '');
     if (partes == null || partes.length != 2 || usuarioId == null) return null;
+    if (partes.last.isEmpty) return null;
     return AsociacionAcceso(usuarioId: usuarioId, installationId: partes.last);
   }
 
@@ -34,13 +35,17 @@ class LocalAccesoBiometricoRepository implements AccesoBiometricoRepository {
   Future<void> desactivar() async => _exigir(await _prefs.remove(clave));
 
   @override
-  Future<bool> esDeEstaInstalacion() async {
+  Future<bool> esDeOtraInstalacion() async {
     final guardada = asociacion?.installationId;
-    if (guardada == null) return true;
+    if (guardada == null) {
+      return _prefs.containsKey(clave) ||
+          await _instalacion.isFromPreviousInstall();
+    }
+    // Con la preferencia presente no hubo reinstalación, que la borra.
     try {
-      return await _instalacion.currentInstallationId() == guardada;
+      return await _instalacion.currentInstallationId() != guardada;
     } on InstallationException {
-      return true;
+      return false;
     }
   }
 

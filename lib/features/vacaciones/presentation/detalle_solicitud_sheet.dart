@@ -10,6 +10,7 @@ import '../../auth/public/domain.dart';
 import '../../auth/public/providers.dart';
 import '../domain/vacaciones.dart';
 import 'anulacion_solicitud_view_model.dart';
+import 'cambios_sin_guardar_providers.dart';
 import 'solicitar_vacaciones_sheet.dart';
 import 'solicitud_vacaciones_view_model.dart';
 import 'vacaciones_view_model.dart';
@@ -384,6 +385,7 @@ class AnularSolicitudSheet extends ConsumerStatefulWidget {
 
 class _AnularSolicitudSheetState extends ConsumerState<AnularSolicitudSheet> {
   final _motivo = TextEditingController();
+  late final CambiosSinGuardar _cambios = ref.read(cambiosSinGuardarProvider);
 
   /// Error de la validación visual del motivo.
   String? _errorMotivo;
@@ -392,7 +394,20 @@ class _AnularSolicitudSheetState extends ConsumerState<AnularSolicitudSheet> {
       ref.read(anulacionSolicitudViewModelProvider(widget.solicitud).notifier);
 
   @override
+  void initState() {
+    super.initState();
+    _cambios.registrar(
+      this,
+      () =>
+          _motivo.text.trim().isNotEmpty &&
+          ref.read(anulacionSolicitudViewModelProvider(widget.solicitud))
+              is! Confirmada,
+    );
+  }
+
+  @override
   void dispose() {
+    _cambios.retirar(this);
     _motivo.dispose();
     super.dispose();
   }

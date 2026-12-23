@@ -70,7 +70,9 @@ class _MainShellState extends ConsumerState<MainShell>
   Future<void> _ofrecerAcceso() async {
     final acceso = ref.read(accesoBiometricoProvider.notifier);
     if (!await acceso.tomarOferta() || !mounted) return;
-    if (!await showActivarAccesoSheet(context)) await acceso.rechazarOferta();
+    if (await showActivarAccesoSheet(context) == false) {
+      await acceso.rechazarOferta();
+    }
   }
 
   @override

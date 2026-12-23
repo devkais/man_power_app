@@ -8,6 +8,7 @@ import '../../../core/utils/formatters.dart';
 import '../../../core/widgets/widgets.dart';
 import '../domain/borrador_solicitud.dart';
 import '../domain/vacaciones.dart';
+import 'cambios_sin_guardar_providers.dart';
 import 'solicitud_vacaciones_view_model.dart';
 import 'widgets/motivo_field.dart';
 
@@ -48,11 +49,11 @@ class _SolicitarVacacionesSheetState
     modo: widget.modo,
     original: widget.solicitud,
   );
-  late final TextEditingController _motivo = TextEditingController(
-    text: widget.modo == ModoSolicitud.editar
-        ? widget.solicitud?.motivoSolicitud
-        : '',
-  );
+  late final String _motivoInicial = widget.modo == ModoSolicitud.editar
+      ? widget.solicitud?.motivoSolicitud ?? ''
+      : '';
+  late final _motivo = TextEditingController(text: _motivoInicial);
+  late final CambiosSinGuardar _cambios = ref.read(cambiosSinGuardarProvider);
 
   /// Error de la validación visual del motivo.
   String? _errorMotivo;
@@ -64,7 +65,21 @@ class _SolicitarVacacionesSheetState
       ref.read(solicitudVacacionesViewModelProvider(_formulario)).borrador;
 
   @override
+  void initState() {
+    super.initState();
+    _cambios.registrar(this, _cambiado);
+  }
+
+  bool _cambiado() {
+    final estado = ref.read(solicitudVacacionesViewModelProvider(_formulario));
+    return estado.envio is! Confirmada &&
+        (estado.borrador.fechasCambiadas ||
+            _motivo.text.trim() != _motivoInicial.trim());
+  }
+
+  @override
   void dispose() {
+    _cambios.retirar(this);
     _motivo.dispose();
     super.dispose();
   }

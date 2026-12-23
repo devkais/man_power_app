@@ -17,7 +17,8 @@ class BiometriaEquipo implements ServicioBiometria {
         BiometricResult.verified => ResultadoBiometria.verificada,
         BiometricResult.canceled => ResultadoBiometria.cancelada,
         BiometricResult.notRecognized => ResultadoBiometria.noReconocida,
-        BiometricResult.unavailable => ResultadoBiometria.noDisponible,
+        BiometricResult.unavailable ||
+        BiometricResult.deviceError => ResultadoBiometria.noDisponible,
         BiometricResult.busy => ResultadoBiometria.ocupada,
         BiometricResult.lockedOut => ResultadoBiometria.bloqueada,
       };

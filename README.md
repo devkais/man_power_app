@@ -289,8 +289,11 @@ obligación.
 main.dart ──► SharedPreferences + AppInfo ──► ProviderScope(overrides, retry)
     │
     ▼
+¿La sesión guardada es de otra instalación? ── sí ──► se borra ──► LoginPage
+    │ no
+    ▼
 ¿Acceso con huella o rostro activado y token guardado?
-    ├── sí ──► DesbloqueoPage (todavía no se lee el token ni se usa la red)
+    ├── sí ──► DesbloqueoPage (solo se miró si hay token; no se restaura la sesión ni se usa la red)
     │             ├── verificada ──► sigue abajo
     │             └── «Usar contraseña» ──► LoginPage
     └── no
@@ -753,8 +756,15 @@ transversal o infraestructura, es un `Controller` (en `core/`, siempre
   **Límite:** si fallan a la vez la señal y el borrado no hay garantía
   duradera: `cerrar` devuelve `false`, el logout lo reintenta una vez más
   (`completarCierre`) y, si sigue sin poder, el login lo avisa
-  (`MotivoCierreSesion.sesionSinBorrar`). Tampoco la hay si en iOS se reinstala
-  la app con el borrado pendiente: Keychain sobrevive y la señal no.
+  (`MotivoCierreSesion.sesionSinBorrar`); entonces el acceso con huella o rostro
+  se conserva, para que al reabrir siga pidiendo verificar.
+- **Reinstalar en iOS.** Keychain sobrevive y las preferencias no. Antes de
+  restaurar, `AuthViewModel` pregunta si la sesión es de otra instalación
+  (`InstallationStorage.isFromPreviousInstall()`, o un acceso con huella o rostro
+  dañado o de otra); si lo es, la borra y pide la contraseña. Se hace al abrir y no
+  al entrar porque el login ya escribe la marca de la instalación nueva, aunque
+  falle. Actualizar la app no cambia nada. Si no se puede leer, el splash ofrece
+  «Reintentar» y no se borra ni se regenera nada.
 - **Restauración sin red.** Si `/auth/me` falla por red, 5xx o una respuesta
   inesperada al arrancar, la sesión se `suspende` (el token guardado se
   conserva), `authViewModelProvider` queda en error y el splash ofrece
@@ -809,7 +819,8 @@ transversal o infraestructura, es un `Controller` (en `core/`, siempre
   una renovación pendiente o no haya red) y después envía `POST /auth/logout`
   con el token de la sesión cerrada (`bearer`), sin pasar por la política. El
   borrado del token guardado se intenta dos veces, y ningún fallo del almacén
-  o del servidor impide salir.
+  o del servidor impide salir. El orden importa: primero la señal o el borrado
+  del token y solo después se olvida el acceso con huella o rostro.
 - **Bloqueo local.** `AccesoBiometricoViewModel` no gestiona sesiones:
   `AuthViewModel` le pregunta antes de restaurar y le avisa quién entró o salió;
   al revés nunca, para no crear un ciclo ([6.9](#69-acceso-con-huella-o-rostro)).
@@ -1127,9 +1138,18 @@ descarta. No se registran coordenadas, firmas ni tokens.
   (`toStringAsFixed(6)`, punto decimal en cualquier idioma; hora real del
   teléfono en UTC) y firma `nonce|latitud|longitud|fechaHoraTelefono`. Si el
   desafío venció (lo dice `NONCE_USADO_O_VENCIDO` o la hora del servidor antes
-  de enviar) repite una sola vez con otro desafío, la hora de ese momento y una
-  posición que siga siendo reciente. Los errores HTTP se traducen con
+  de enviar) o la posición firmada dejó de ser reciente, repite una sola vez con
+  otro desafío, la hora de ese momento y una posición reciente. Los errores HTTP se traducen con
   `ErrorMarcacion.desdeRespuesta`.
+- **Últimas comprobaciones:** la posición se revisa otra vez al llegar el
+  desafío. Tras firmar se espera la renovación de la sesión que haya en curso
+  (`esperarRenovacionProvider`; el envío la esperaría de todos modos) y entonces
+  se comprueban sesión, verificación, posición y desafío, sin más esperas hasta
+  enviar. La red puede tardar después: los 30 s son un límite propio, no del
+  contrato.
+- **Con KAIS bloqueada** una marca ya autorizada continúa y su resultado se ve al
+  desbloquear, pero no se enciende el GPS: si necesita otra posición, termina sin
+  enviar.
 - **Biometría obligatoria:** cada pulsación de «Marcar asistencia» exige huella
   o rostro, aunque el contexto diga `biometriaRequerida: NINGUNA` (la app no lee
   ese campo). Sin verificación no se envía **nada**: ni siquiera se usa la red.
@@ -1232,7 +1252,8 @@ en ManPower ni cambia nada del servidor.
 | [`CubiertaAcceso`](lib/app/acceso/cubierta_acceso.dart) | La dibuja sobre pestañas, hojas y diálogos **sin desmontarlos**: los borradores siguen ahí. «Atrás» no hace nada mientras cubre |
 
 - **Activar:** una hoja lo ofrece tras entrar con contraseña si el celular tiene
-  huella o rostro; «Ahora no» no se vuelve a ofrecer a esa cuenta. También está
+  huella o rostro; con «Ahora no» no se vuelve a ofrecer a esa cuenta, pero
+  cerrar la hoja sin decidir no cuenta como rechazo. También está
   en Perfil → Preferencias. Activar y desactivar piden verificar.
 - **Textos:** «Face ID» o «Touch ID» en iPhone; «huella o rostro» en Android.
 - **Cuándo bloquea:** al abrir la app desde cero, tras 15 minutos en segundo
@@ -1246,16 +1267,28 @@ en ManPower ni cambia nada del servidor.
   verificar. Un borrado pendiente (`SessionRestoreLock`) va antes: lleva al login.
 - **«Usar contraseña»** lleva al login con la sesión fuera de memoria, sin
   avisar al servidor. El token guardado sigue hasta el siguiente ingreso: si se
-  cierra la app sin entrar, al abrirla vuelve a pedir huella o rostro. Con una
-  marca por confirmar, antes lo avisa.
+  cierra la app sin entrar, al abrirla vuelve a pedir huella o rostro. Antes
+  avisa, una sola vez, de lo que se perdería: cambios sin guardar en un formulario
+  de vacaciones (también solo el motivo; abierto sin tocar, no) o una marca por
+  confirmar. Cada módulo dice si tiene algo (`cambiosSinGuardarProvider`,
+  `marcaPorConfirmarProvider`), `app/` lo une y `DesbloqueoPage` lo muestra sin
+  saber qué es.
 - **Token vencido:** se pide la contraseña; si entra la misma cuenta, el acceso
-  sigue activo. Se retira si entra otra, al cerrar sesión, si se activó en otra
-  instalación o si el celular ya no tiene huella ni rostro y se entró con
-  contraseña.
+  sigue activo. Se retira si entra otra, al cerrar sesión o si el celular ya no
+  tiene huella ni rostro y se entró con contraseña. Un fallo técnico del sensor
+  (`deviceError`) no lo retira. Si está dañado o es de otra instalación, tampoco
+  vale la sesión guardada ([6.2](#62-estado-con-riverpod), «Reinstalar en iOS»).
 - **Fuera de primer plano** (`inactive` incluido, porque iOS deja de dibujar
   después) se ve solo el logo, salvo que el diálogo abierto sea el de la propia
-  verificación. En Android la miniatura de apps recientes puede no alcanzar a
-  taparse: no se usa `FLAG_SECURE`. Con el acceso desactivado no se tapa nada.
+  verificación. Con el acceso desactivado Flutter no tapa nada.
+- **Vista en el selector de apps**, con o sin el acceso activado: Android 13 o
+  superior no guarda la miniatura (`setRecentsScreenshotEnabled(false)`); en
+  versiones anteriores solo está la cubierta de Flutter, que puede no llegar a
+  tiempo. No se usa `FLAG_SECURE`: las capturas de pantalla siguen permitidas. En
+  iOS, `SceneDelegate` pone una cubierta nativa con el logo al pasar a segundo
+  plano y la retira sola al volver, en 1 segundo como máximo. La animación de
+  cambio de tema se corta al dejar el primer plano, porque su captura se dibuja
+  por encima de todo.
 - Toda verificación recuerda la sesión y el bloqueo en que empezó: un resultado
   tardío se descarta.
 
@@ -1424,6 +1457,7 @@ reutilizar.
 | `kais/ubicacion` y `kais/ubicacion/posiciones` | Android e iOS | Permiso, ajustes y lecturas de ubicación al marcar (`LocationChannel.kt` / `.swift`) |
 | `kais/actualizacion` | Android | versionCode, ABIs, permiso e instalación del APK, abrir el navegador (`MainActivity.kt`) |
 | `MainActivity.onCreate` | Android | Evita atender otra vez una notificación ya pulsada cuando Android recrea la pantalla (ver 10.1) |
+| `MainActivity.onCreate` · `SceneDelegate` | Android 13+ · iOS | Oculta el contenido en el selector de apps (ver 6.9) |
 | `MainActivity.onWindowFocusChanged` | Android | Vuelve a pedir los márgenes de las barras del sistema al recuperar el foco (ver 8.2) |
 | Plugin `native_glass_navbar` | iOS | Barra Liquid Glass |
 | Plugin `local_auth` | Android e iOS | Huella o rostro al marcar y al entrar |
@@ -1481,6 +1515,8 @@ Código: `core/platform/device_channel.dart` (canal), `device_integrity.dart`
   interrupción siempre se repara en el siguiente arranque. En iOS una marca
   local en `SharedPreferences` detecta reinstalaciones (el Keychain sobrevive);
   Android no la usa, porque desinstalar ya borra todo.
+  `isFromPreviousInstall()` lo consulta sin cambiar nada, y lanza si no se pudo
+  leer.
 - **Almacén propio:** el id no comparte espacio con el token. En Android usa
   `resetOnError: false`: el valor por defecto del plugin borra lo que no pudo
   descifrar y devuelve `null`, y un fallo pasajero parecería "id ausente". En
@@ -2110,9 +2146,12 @@ consulta y el envío. Las reglas del propio backend falso están en
 
 | Acceso con huella o rostro | Prueba |
 |---|---|
-| Activar, cancelar, desactivar, oferta única, 15 minutos, bloqueo manual, otra cuenta u otra instalación, borrado pendiente | `features/auth/acceso_biometrico_test.dart` |
-| Abrir desde cero, sin red, borrador conservado, contenido tapado, salir, «Usar contraseña» | `app/acceso_biometrico_app_test.dart` |
-| Recordatorio, GPS y respuesta de una marca con la app bloqueada · sesión vencida bloqueada con Marcar abierta | `app/acceso_biometrico_app_test.dart` |
+| Activar, cancelar, desactivar, oferta única, 15 minutos, bloqueo manual, otra cuenta, borrado pendiente · cierre a medias · reinstalar, otra instalación o preferencia dañada · fallo técnico del sensor | `features/auth/acceso_biometrico_test.dart` |
+| Abrir desde cero, sin red, borrador conservado, contenido tapado, salir, «Usar contraseña» y su aviso, cerrar la oferta | `app/acceso_biometrico_app_test.dart` |
+| Recordatorio y GPS con la app bloqueada · marca autorizada antes de bloquear (respuesta, firma, sin posición) · sesión vencida bloqueada con Marcar abierta | `app/acceso_biometrico_app_test.dart` |
+| Qué cuenta como cambios sin guardar | `features/vacaciones/solicitud_form_test.dart` |
+| Posición o verificación que caduca mientras se prepara la marca | `features/marcacion_movil/registrar_marcacion_test.dart` |
+| Salir de la app durante el cambio de tema | `core/theme/theme_transition_test.dart` |
 
 | Vacaciones | Prueba |
 |---|---|
@@ -2158,7 +2197,8 @@ Lista única de lo que las pruebas automáticas no pueden confirmar.
 | Aprobación efectiva de un celular por RRHH | ManPower |
 | Configuración real de las geocercas y fecha de vigencia de las marcas móviles | ManPower / RRHH |
 | Ubicación, huella o rostro y firma en teléfonos reales | Quien pruebe en dispositivo |
-| Acceso con huella o rostro en Android y iPhone: diálogo al abrir, permiso de Face ID negado, sensor bloqueado y miniatura de apps recientes tapada | Quien pruebe en dispositivo |
+| Acceso con huella o rostro en Android y iPhone: diálogo al abrir, permiso de Face ID negado y sensor bloqueado | Quien pruebe en dispositivo |
+| Vista tapada en el selector de apps (Android 13+, Android anterior e iPhone), capturas de pantalla permitidas y que la cubierta de iOS se retire siempre al volver | Quien pruebe en dispositivo |
 | La identidad del celular sobrevive a actualizar la app (y en iOS, qué pasa al reinstalar) | Quien pruebe en dispositivo |
 | Pulsar un recordatorio con la app abierta, en segundo plano y cerrada, en Android e iOS | Quien pruebe en dispositivo (iOS: Mac / Codemagic) |
 | Fluidez, batería y consumo del GPS (`flutter drive`, 13.2) | Quien pruebe en dispositivo |
@@ -2169,10 +2209,7 @@ Lista única de lo que las pruebas automáticas no pueden confirmar.
 
 ### 14.1. Android
 
-> La integración del contrato nuevo tiene **propuesta la versión `2.0.0+9`,
-> pendiente de decisión**: `pubspec.yaml` no se cambió.
-
-1. Sube la versión en `pubspec.yaml` (por ejemplo `1.0.8+9`). El build
+1. Sube la versión en `pubspec.yaml` (por ejemplo `1.0.9+10`). El build
    siempre debe crecer y ser menor que 1000. Perfil la muestra leyendo `version`.
    El publicador que muestra Perfil es la constante `AppInfo.publisher`
    ([`app_info.dart`](lib/core/config/app_info.dart)); `publish_to` debe

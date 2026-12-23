@@ -8,13 +8,13 @@ import '../domain/acceso_biometrico.dart';
 import 'acceso_biometrico_view_model.dart';
 import 'widgets/textos_acceso.dart';
 
-/// Ofrece entrar con huella o rostro. `true` si quedó activado.
-Future<bool> showActivarAccesoSheet(BuildContext context) async =>
-    await showAppBottomSheet<bool>(
+/// Ofrece entrar con huella o rostro. `true` si quedó activado, `false` si se
+/// eligió «Ahora no» y `null` si se cerró sin decidir.
+Future<bool?> showActivarAccesoSheet(BuildContext context) =>
+    showAppBottomSheet<bool>(
       context,
       builder: (_) => const _ActivarAccesoSheet(),
-    ) ??
-    false;
+    );
 
 class _ActivarAccesoSheet extends ConsumerStatefulWidget {
   const _ActivarAccesoSheet();
@@ -36,7 +36,10 @@ class _ActivarAccesoSheetState extends ConsumerState<_ActivarAccesoSheet> {
     final cambio = await ref.read(accesoBiometricoProvider.notifier).activar();
     if (!mounted) return;
     if (cambio.hecho) {
-      Navigator.of(context).pop(true);
+      // Si ya se está cerrando, no se cierra la pantalla que hay debajo.
+      if (ModalRoute.of(context)?.isCurrent ?? false) {
+        Navigator.of(context).pop(true);
+      }
       return;
     }
     setState(() {

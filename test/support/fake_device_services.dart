@@ -24,6 +24,9 @@ class FakeDeviceServices
   /// Retiene la respuesta del diálogo del permiso.
   Completer<void>? esperaPermiso;
 
+  /// El reloj con el que se miden las posiciones y el envío.
+  RelojMarcacion reloj = const RelojDeNegocio();
+
   /// Veces que se mostró el diálogo del permiso.
   int dialogosPermiso = 0;
 
@@ -60,7 +63,7 @@ class FakeDeviceServices
         latitud: latitud,
         longitud: longitud,
         precisionMetros: precision,
-        recibidaEn: const RelojDeNegocio().momento(),
+        recibidaEn: reloj.momento(),
         edadAlRecibir: edad,
         simulada: false,
       );
@@ -151,5 +154,6 @@ class FakeDeviceServices
     abrirAjustesUbicacionProvider.overrideWithValue(abrirAjustes),
     servicioBiometriaProvider.overrideWithValue(this),
     servicioFirmaProvider.overrideWithValue(this),
+    relojMarcacionProvider.overrideWithValue(reloj),
   ];
 }

@@ -434,6 +434,7 @@ void main() {
         await p.marcar();
         await p.cerrar();
         expect(p.envio, isA<PorConfirmar>());
+        expect(p.contenedor.read(marcaPorConfirmarProvider), isTrue);
         await p.abrir();
         expect(p.estado.envio, isA<PorConfirmar>());
 

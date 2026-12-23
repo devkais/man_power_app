@@ -38,6 +38,11 @@ class MainActivity : FlutterFragmentActivity() {
             intent = Intent(intent).setAction(Intent.ACTION_MAIN)
         }
         super.onCreate(savedInstanceState)
+        // Sin vista previa en recientes. No afecta a las capturas de pantalla.
+        // En versiones anteriores solo tapa la cubierta de Flutter.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            setRecentsScreenshotEnabled(false)
+        }
     }
 
     override fun onRequestPermissionsResult(

@@ -109,6 +109,58 @@ void main() {
       expect(ThemeTransition.isRunning(toggleContext), isFalse);
     });
 
+    testWidgets('al dejar el primer plano se retira la captura y el tema '
+        'queda aplicado', (tester) async {
+      var dark = false;
+      late BuildContext contexto;
+      await tester.pumpWidget(
+        ThemeTransitionHost(
+          child: StatefulBuilder(
+            builder: (context, setState) => MaterialApp(
+              theme: ThemeData.light(),
+              darkTheme: ThemeData.dark(),
+              themeMode: dark ? ThemeMode.dark : ThemeMode.light,
+              home: Builder(
+                builder: (c) {
+                  contexto = c;
+                  return TextButton(
+                    onPressed: () => ThemeTransition.run(
+                      c,
+                      origin: Offset.zero,
+                      apply: () => setState(() => dark = !dark),
+                    ),
+                    child: const Text('Tema'),
+                  );
+                },
+              ),
+            ),
+          ),
+        ),
+      );
+      addTearDown(
+        () => tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.resumed,
+        ),
+      );
+      await tester.tap(find.text('Tema'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(ThemeTransition.isRunning(contexto), isTrue);
+
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      await tester.pump();
+      expect(ThemeTransition.isRunning(contexto), isFalse);
+      expect(dark, isTrue);
+
+      // Después vuelve a funcionar.
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.tap(find.text('Tema'));
+      await tester.pump();
+      expect(ThemeTransition.isRunning(contexto), isTrue);
+      await tester.pumpAndSettle();
+      expect(dark, isFalse);
+    });
+
     testWidgets('sin host, solo aplica el cambio', (tester) async {
       var applied = false;
       await tester.pumpWidget(

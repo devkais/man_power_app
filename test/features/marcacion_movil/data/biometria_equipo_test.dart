@@ -27,6 +27,7 @@ void main() {
       LocalAuthExceptionCode.noBiometricHardware,
       ResultadoBiometria.noDisponible,
     ),
+    (LocalAuthExceptionCode.deviceError, ResultadoBiometria.noDisponible),
     (LocalAuthExceptionCode.authInProgress, ResultadoBiometria.ocupada),
     (LocalAuthExceptionCode.biometricLockout, ResultadoBiometria.bloqueada),
   ]) {

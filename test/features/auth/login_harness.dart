@@ -60,6 +60,17 @@ class AlmacenToken extends MemoryTokenStorage {
   }
 }
 
+/// Almacén de la identidad que puede no dejarse leer.
+class AlmacenIdentidad extends MemoryInstallationValueStore {
+  Object? readError;
+
+  @override
+  Future<String?> read(String key) async {
+    if (readError case final error?) throw error;
+    return super.read(key);
+  }
+}
+
 /// El celular de la prueba: backend, canal nativo y almacenamientos, que
 /// sobreviven a varios contenedores (como al cerrar y abrir la app).
 class Celular {
@@ -69,8 +80,11 @@ class Celular {
   final FakeApiBackend backend;
   late final red = Registro(backend);
   final canal = FakeDeviceChannel();
-  final identidad = MemoryInstallationValueStore();
+  final identidad = AlmacenIdentidad();
   final token = AlmacenToken();
+
+  /// La marca de instalación, solo en iPhone: [MemoryInstallationMarkerStore].
+  InstallationMarkerStore? marca;
 
   bool _usado = false;
 
@@ -108,7 +122,7 @@ class Celular {
       localNotificationsProvider.overrideWithValue(notificaciones),
       deviceChannelProvider.overrideWithValue(canal),
       installationStorageProvider.overrideWithValue(
-        InstallationStorage(values: identidad, channel: canal),
+        InstallationStorage(values: identidad, channel: canal, marker: marca),
       ),
     ];
   }

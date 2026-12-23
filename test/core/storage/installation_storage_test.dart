@@ -52,6 +52,40 @@ void main() {
 
   Future<InstallationIdentity> crear() => build().ensureIdentity();
 
+  group('isFromPreviousInstall', () {
+    test('celular sin identidad: no', () async {
+      expect(await build().isFromPreviousInstall(), isFalse);
+    });
+
+    test('misma instalación, también tras actualizar: no', () async {
+      await crear();
+      expect(await build().isFromPreviousInstall(), isFalse);
+    });
+
+    test('la identidad sobrevivió y la marca no: sí, sin tocar nada', () async {
+      final identity = await crear();
+      marker.value = null;
+      expect(await build().isFromPreviousInstall(), isTrue);
+      expect(values.values['kais-installation-id'], identity.installationId);
+      expect(marker.value, isNull);
+    });
+
+    test('Android (sin marca): nunca', () async {
+      await crear();
+      final storage = InstallationStorage(values: values, channel: device);
+      expect(await storage.isFromPreviousInstall(), isFalse);
+    });
+
+    test('no se pudo leer: lanza, no adivina', () async {
+      await crear();
+      values.failReads = true;
+      await expectLater(
+        build().isFromPreviousInstall(),
+        throwsA(isA<InstallationException>()),
+      );
+    });
+  });
+
   group('matriz R9', () {
     test('ausente + ausente → identidad inicial coherente', () async {
       final identity = await crear();

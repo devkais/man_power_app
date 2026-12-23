@@ -16,8 +16,10 @@ import 'package:man_power_app/features/auth/public/providers.dart';
 import 'package:man_power_app/features/vacaciones/data/api_vacaciones_repository.dart';
 import 'package:man_power_app/features/vacaciones/domain/vacaciones.dart';
 import 'package:man_power_app/features/vacaciones/domain/vacaciones_repository.dart';
+import 'package:man_power_app/features/vacaciones/presentation/cambios_sin_guardar_providers.dart';
 import 'package:man_power_app/features/vacaciones/presentation/detalle_solicitud_sheet.dart';
 import 'package:man_power_app/features/vacaciones/presentation/solicitar_vacaciones_sheet.dart';
+import 'package:man_power_app/features/vacaciones/presentation/solicitud_vacaciones_view_model.dart';
 import 'package:man_power_app/features/vacaciones/presentation/vacaciones_providers.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -198,7 +200,80 @@ Finder get _botonAnular => find.descendant(
   matching: find.text('Anular solicitud'),
 );
 
+/// Lo que `app/` consulta antes de terminar la sesión.
+bool _hayCambios(WidgetTester tester) =>
+    ProviderScope.containerOf(tester.element(find.byType(Scaffold).first))
+        .read(cambiosSinGuardarProvider)
+        .hay;
+
 void main() {
+  group('cambios sin guardar', () {
+    final dias = [
+      DiaSolicitud(
+        fecha: DateTime(2027, 1, 11),
+        jornada: JornadaVacacion.completa,
+      ),
+    ];
+
+    testWidgets('nueva: solo con algo escrito', (tester) async {
+      await _abrir(tester, _Repo());
+      expect(_hayCambios(tester), isFalse);
+      await tester.enterText(find.byType(TextField), 'Viaje');
+      expect(_hayCambios(tester), isTrue);
+      await tester.enterText(find.byType(TextField), '  ');
+      expect(_hayCambios(tester), isFalse);
+    });
+
+    testWidgets('nueva: también las fechas elegidas', (tester) async {
+      await _abrir(tester, _Repo());
+      const f = (modo: ModoSolicitud.nueva, original: null);
+      ProviderScope.containerOf(tester.element(find.byType(Scaffold).first))
+          .read(solicitudVacacionesViewModelProvider(f).notifier)
+          .elegirFin(DateTime(2026, 12, 18));
+      expect(_hayCambios(tester), isTrue);
+    });
+
+    testWidgets('editar: el motivo guardado no es un cambio', (tester) async {
+      final repo = _Repo();
+      final s = await tester.runAsync(() => repo.sembrar(dias));
+      await _abrir(tester, repo, modo: ModoSolicitud.editar, solicitud: s);
+      expect(_hayCambios(tester), isFalse);
+      await tester.enterText(find.byType(TextField), 'Otro motivo');
+      expect(_hayCambios(tester), isTrue);
+      await tester.enterText(find.byType(TextField), 'Preparado');
+      expect(_hayCambios(tester), isFalse);
+    });
+
+    testWidgets('reprogramar: el motivo del cambio', (tester) async {
+      final repo = _Repo();
+      final s = await tester.runAsync(() => repo.sembrar(dias));
+      await _abrir(tester, repo, modo: ModoSolicitud.reprogramar, solicitud: s);
+      expect(_hayCambios(tester), isFalse);
+      await tester.enterText(find.byType(TextField), 'Cambio de turno');
+      expect(_hayCambios(tester), isTrue);
+    });
+
+    testWidgets('anular: el motivo, hasta confirmarse o cerrar', (
+      tester,
+    ) async {
+      final repo = _Repo();
+      final s = (await tester.runAsync(() => repo.sembrar(dias)))!;
+      await _abrirAnular(tester, repo, s);
+      expect(_hayCambios(tester), isFalse);
+      await tester.enterText(find.byType(TextField), 'Cambio de planes');
+      expect(_hayCambios(tester), isTrue);
+      await tester.tap(_botonAnular);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(find.text('Solicitud ${s.folioVisible} anulada'), findsOneWidget);
+      expect(_hayCambios(tester), isFalse);
+      await tester.pump(const Duration(seconds: 2));
+      await tester.pumpAndSettle();
+      expect(find.byType(AnularSolicitudSheet), findsNothing);
+      expect(_hayCambios(tester), isFalse);
+    });
+  });
+
   testWidgets('editar solo el motivo conserva los días exactos', (
     tester,
   ) async {

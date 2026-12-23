@@ -79,6 +79,7 @@ class RegistrarMarcacion {
     required this.ubicacion,
     required this.reloj,
     required this.sesionActual,
+    required this.renovacionEnCurso,
   });
 
   final MarcacionRepository repositorio;
@@ -87,6 +88,10 @@ class RegistrarMarcacion {
   final ServicioUbicacion ubicacion;
   final RelojMarcacion reloj;
   final SesionActual sesionActual;
+
+  /// La renovación de la sesión en curso, o `null`. El envío la esperaría de
+  /// todos modos: se espera antes de comprobar que todo siga vigente.
+  final Future<void>? Function() renovacionEnCurso;
 
   bool _enCurso = false;
 
@@ -149,7 +154,8 @@ class RegistrarMarcacion {
     vigilar();
 
     // Un envío: posición reciente, desafío propio y firma. `null` si el desafío
-    // ya venció ([ultimo]: se envía igual y decide el servidor).
+    // ya venció ([ultimo]: se envía igual y decide el servidor) o la posición
+    // dejó de ser reciente ([ultimo]: no se envía).
     Future<SolicitudMarcacion?> preparar({required bool ultimo}) async {
       // Los diálogos o el envío anterior pueden haberla envejecido.
       posicion = await _reciente(posicion);
@@ -157,6 +163,10 @@ class RegistrarMarcacion {
       exigir(contexto, posicion);
       final desafio = await repositorio.solicitarDesafio();
       vigilar();
+      // Un desafío lento también la envejece.
+      posicion = await _reciente(posicion);
+      vigilar();
+      exigir(contexto, posicion);
       final peticion = PeticionMarcacion.preparar(
         nonce: desafio.nonce,
         installationId: installationId,
@@ -164,16 +174,22 @@ class RegistrarMarcacion {
         fechaHoraDispositivo: reloj.momento().utc,
       );
       final firmada = await firma.firmar(peticion.cadenaCanonica);
+      if (renovacionEnCurso() case final renovacion?) await renovacion;
       vigilar();
-      if (verificada.tiempoHasta(reloj.momento()) > vigenciaVerificacion) {
+      // Desde aquí hasta enviar ya no hay esperas.
+      final ahora = reloj.momento();
+      if (verificada.tiempoHasta(ahora) > vigenciaVerificacion) {
         throw const BiometriaNoVerificada();
       }
-      if (!ultimo && _vencido(desafio)) return null;
+      final problemas = posicion.problemas(ahora);
+      if (!ultimo && (problemas.isNotEmpty || _vencido(desafio))) return null;
+      if (problemas.isNotEmpty) throw _sinPosicion(problemas);
       return SolicitudMarcacion(peticion: peticion, firma: firmada);
     }
 
     // Como mucho dos desafíos por pulsación: el segundo solo si el primero
-    // venció, lo diga el servidor o se sepa antes de enviarlo.
+    // venció (lo diga el servidor o se sepa antes de enviarlo) o si la posición
+    // firmada dejó de ser reciente.
     for (var ultimo = false; ; ultimo = true) {
       final solicitud = await preparar(ultimo: ultimo);
       if (solicitud == null) continue;
@@ -210,14 +226,13 @@ class RegistrarMarcacion {
     }
     final nueva = await ubicacion.obtenerPosicion();
     final problemas = nueva.problemas(reloj.momento());
-    if (problemas.isNotEmpty) {
-      throw UbicacionNoDisponible(
-        CausaUbicacion.sinPosicion,
-        problemas: problemas,
-      );
-    }
+    if (problemas.isNotEmpty) throw _sinPosicion(problemas);
     return nueva;
   }
+
+  static UbicacionNoDisponible _sinPosicion(
+    List<ProblemaUbicacion> problemas,
+  ) => UbicacionNoDisponible(CausaUbicacion.sinPosicion, problemas: problemas);
 
   /// Sin huella o rostro verificado no hay marca.
   Future<void> _verificar() async {

@@ -16,6 +16,10 @@ enum BiometricResult {
   /// iOS no distingue un permiso negado de un teléfono sin sensor.
   unavailable,
 
+  /// El teléfono no pudo verificar (sin espacio, falta una actualización de
+  /// seguridad): no significa que ya no tenga huella ni rostro.
+  deviceError,
+
   /// El sensor está en uso: se puede repetir enseguida.
   busy,
 
@@ -95,8 +99,8 @@ class LocalBiometrics {
         LocalAuthExceptionCode.timeout => BiometricResult.notRecognized,
         LocalAuthExceptionCode.noBiometricHardware ||
         LocalAuthExceptionCode.noBiometricsEnrolled ||
-        LocalAuthExceptionCode.noCredentialsSet ||
-        LocalAuthExceptionCode.deviceError => BiometricResult.unavailable,
+        LocalAuthExceptionCode.noCredentialsSet => BiometricResult.unavailable,
+        LocalAuthExceptionCode.deviceError => BiometricResult.deviceError,
         LocalAuthExceptionCode.biometricHardwareTemporarilyUnavailable ||
         LocalAuthExceptionCode.authInProgress => BiometricResult.busy,
         LocalAuthExceptionCode.temporaryLockout ||

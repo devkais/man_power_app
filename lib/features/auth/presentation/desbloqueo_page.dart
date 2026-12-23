@@ -12,14 +12,17 @@ import 'widgets/aviso_equipo.dart';
 import 'widgets/marco_acceso.dart';
 import 'widgets/textos_acceso.dart';
 
+/// Lo que se perdería al entrar con la contraseña, que abre otra sesión:
+/// cambios sin guardar y el rastro de una marca enviada sin respuesta.
+typedef TrabajoPendiente = ({bool cambios, bool marca});
+
 /// Desbloqueo con huella o rostro. La dibuja `app/` **encima** del navegador,
 /// no es una ruta: aquí no hay `Navigator` para abrir hojas ni diálogos.
 class DesbloqueoPage extends ConsumerStatefulWidget {
-  const DesbloqueoPage({super.key, this.marcaPorConfirmar = false});
+  const DesbloqueoPage({super.key, required this.pendiente});
 
-  /// Entrar con la contraseña abre otra sesión y olvida la marca enviada que
-  /// aún no se sabe si llegó: se avisa antes.
-  final bool marcaPorConfirmar;
+  /// Se consulta al elegir «Usar contraseña», para avisar antes.
+  final TrabajoPendiente Function() pendiente;
 
   @override
   ConsumerState<DesbloqueoPage> createState() => _DesbloqueoPageState();
@@ -27,8 +30,8 @@ class DesbloqueoPage extends ConsumerStatefulWidget {
 
 class _DesbloqueoPageState extends ConsumerState<DesbloqueoPage>
     with WidgetsBindingObserver {
-  /// Se está preguntando si continuar con la contraseña.
-  bool _avisando = false;
+  /// Lo que se avisa antes de continuar con la contraseña.
+  String? _pendiente;
 
   AccesoBiometricoViewModel get _vm =>
       ref.read(accesoBiometricoProvider.notifier);
@@ -61,13 +64,22 @@ class _DesbloqueoPageState extends ConsumerState<DesbloqueoPage>
     _vm.desbloquearAlAbrir();
   });
 
-  void _usarContrasena() {
-    if (widget.marcaPorConfirmar && !_avisando) {
-      setState(() => _avisando = true);
-    } else {
-      ref.read(authViewModelProvider.notifier).usarContrasena();
-    }
+  void _pedirContrasena() {
+    final aviso = switch (widget.pendiente()) {
+      (cambios: true, marca: true) =>
+        'Se perderán los cambios sin guardar. Tu marca sigue por confirmar. '
+            'Revísala en Asistencias al entrar.',
+      (cambios: true, marca: false) => 'Se perderán los cambios sin guardar.',
+      (cambios: false, marca: true) =>
+        'Tienes una marca por confirmar. Revísala en Asistencias al entrar.',
+      _ => null,
+    };
+    if (aviso == null) return _usarContrasena();
+    setState(() => _pendiente = aviso);
   }
+
+  void _usarContrasena() =>
+      ref.read(authViewModelProvider.notifier).usarContrasena();
 
   @override
   Widget build(BuildContext context) {
@@ -75,10 +87,8 @@ class _DesbloqueoPageState extends ConsumerState<DesbloqueoPage>
     final tipo = ref.watch(tipoBiometriaProvider).value ?? TipoBiometria.otra;
     final verificando = estado is AccesoVerificando;
     final error = estado is AccesoConError ? estado.mensaje : null;
-    final avisando = _avisando && widget.marcaPorConfirmar;
-    final mensaje = avisando
-        ? 'Tienes una marca por confirmar. Revísala en Asistencias al entrar.'
-        : error;
+    final avisando = _pendiente != null;
+    final mensaje = _pendiente ?? error;
     return MarcoAcceso(
       encabezado: const AppLogo.header(),
       contenido: [
@@ -101,13 +111,10 @@ class _DesbloqueoPageState extends ConsumerState<DesbloqueoPage>
           ),
           acciones: [
             if (avisando) ...[
-              PrimaryButton(
-                label: 'Continuar con contraseña',
-                onPressed: _usarContrasena,
-              ),
+              PrimaryButton(label: 'Continuar', onPressed: _usarContrasena),
               const SizedBox(height: AppSpacing.xs),
               TextButton(
-                onPressed: () => setState(() => _avisando = false),
+                onPressed: () => setState(() => _pendiente = null),
                 child: const Text('Volver'),
               ),
             ] else ...[
@@ -118,7 +125,7 @@ class _DesbloqueoPageState extends ConsumerState<DesbloqueoPage>
               ),
               const SizedBox(height: AppSpacing.xs),
               TextButton(
-                onPressed: verificando ? null : _usarContrasena,
+                onPressed: verificando ? null : _pedirContrasena,
                 child: const Text('Usar contraseña'),
               ),
             ],

@@ -20,6 +20,11 @@ sealed class EnvioMarcacion {
   bool get permiteMarcar =>
       !enCurso && this is! PorConfirmar && this is! Comprobando;
 
+  /// Se envió y todavía no consta si llegó: se perdería el rastro al terminar
+  /// la sesión.
+  bool get sinResolver =>
+      this is Enviando || this is PorConfirmar || this is Comprobando;
+
   /// Terminó con algo que contar una sola vez (ver
   /// `EnvioMarcacionViewModel.olvidarSiVisto`).
   bool get esDesenlace => switch (this) {

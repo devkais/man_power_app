@@ -13,6 +13,8 @@ import 'package:man_power_app/core/config/app_info.dart';
 import 'package:man_power_app/core/network/api_exception.dart';
 import 'package:man_power_app/core/network/network_providers.dart';
 import 'package:man_power_app/core/notifications/local_notifications.dart';
+import 'package:man_power_app/core/platform/device_providers.dart';
+import 'package:man_power_app/core/storage/installation_storage.dart';
 import 'package:man_power_app/core/storage/token_storage.dart';
 import 'package:man_power_app/core/utils/business_clock.dart';
 import 'package:man_power_app/features/auth/public/ui.dart';
@@ -21,6 +23,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../features/auth/login_harness.dart' show Registro;
 import '../support/fake_api_backend.dart';
+import '../support/fake_device_channel.dart';
 import '../support/fake_equipo.dart';
 
 /// La app en Inicio con la sesión de `mgarcia` ya guardada.
@@ -56,6 +59,13 @@ Future<Registro> _abrir(
         apiTransportProvider.overrideWithValue(red),
         equipoDePrueba(),
         tokenStorageProvider.overrideWithValue(token),
+        // En iOS se consulta antes de restaurar la sesión.
+        installationStorageProvider.overrideWithValue(
+          InstallationStorage(
+            values: MemoryInstallationValueStore(),
+            channel: FakeDeviceChannel(),
+          ),
+        ),
         localNotificationsProvider.overrideWithValue(
           const SilentLocalNotifications(),
         ),

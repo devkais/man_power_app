@@ -22,6 +22,7 @@ import '../domain/marcacion_repository.dart';
 import '../domain/registrar_marcacion.dart';
 import '../domain/resultado_marcacion.dart';
 import '../domain/servicios_marcacion.dart';
+import '../domain/ubicacion_marcacion.dart';
 import 'marcacion_state.dart';
 
 final marcacionRepositoryProvider = Provider<MarcacionRepository>(
@@ -139,6 +140,31 @@ class _RepositorioSeguido implements MarcacionRepository {
   }
 }
 
+/// Una marca ya autorizada sigue con KAIS bloqueada, pero no enciende el GPS:
+/// sin una posición reciente termina, y se ve al desbloquear.
+class _UbicacionConPermisoDeUso implements ServicioUbicacion {
+  _UbicacionConPermisoDeUso(this._ubicacion, this._bloqueada);
+  final ServicioUbicacion _ubicacion;
+  final bool Function() _bloqueada;
+
+  @override
+  Future<CausaUbicacion?> estadoPermiso() => _ubicacion.estadoPermiso();
+
+  @override
+  Future<CausaUbicacion?> pedirPermiso() => _ubicacion.pedirPermiso();
+
+  @override
+  Stream<UbicacionMarcacion> observar() => _ubicacion.observar();
+
+  @override
+  Future<UbicacionMarcacion> obtenerPosicion() async {
+    if (_bloqueada()) {
+      throw const UbicacionNoDisponible(CausaUbicacion.sinPosicion);
+    }
+    return _ubicacion.obtenerPosicion();
+  }
+}
+
 /// Uno por sesión: su bloqueo de doble envío no pasa a otra cuenta.
 final registroMarcacionProvider = Provider<RegistroMarcacion>((ref) {
   ref.watch(sesionIdProvider);
@@ -154,9 +180,13 @@ final registroMarcacionProvider = Provider<RegistroMarcacion>((ref) {
         ref.watch(servicioBiometriaProvider),
         seguimiento,
       ),
-      ubicacion: ref.watch(servicioUbicacionProvider),
+      ubicacion: _UbicacionConPermisoDeUso(
+        ref.watch(servicioUbicacionProvider),
+        () => ref.read(appBloqueadaProvider),
+      ),
       reloj: ref.watch(relojMarcacionProvider),
       sesionActual: _sesionActual(ref),
+      renovacionEnCurso: ref.watch(esperarRenovacionProvider),
     ),
     seguimiento,
   );

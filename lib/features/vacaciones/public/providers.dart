@@ -3,6 +3,8 @@
 /// para exponer algo nuevo, agrégalo a `show`.
 library;
 
+export '../presentation/cambios_sin_guardar_providers.dart'
+    show cambiosSinGuardarProvider;
 export '../presentation/cambios_vacaciones_providers.dart'
     show
         avisosVacacionesProvider,

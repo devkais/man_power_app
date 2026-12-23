@@ -44,7 +44,7 @@ void main() {
     LocalAuthExceptionCode.noBiometricHardware: BiometricResult.unavailable,
     LocalAuthExceptionCode.noBiometricsEnrolled: BiometricResult.unavailable,
     LocalAuthExceptionCode.noCredentialsSet: BiometricResult.unavailable,
-    LocalAuthExceptionCode.deviceError: BiometricResult.unavailable,
+    LocalAuthExceptionCode.deviceError: BiometricResult.deviceError,
     LocalAuthExceptionCode.biometricHardwareTemporarilyUnavailable:
         BiometricResult.busy,
     LocalAuthExceptionCode.authInProgress: BiometricResult.busy,

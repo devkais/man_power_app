@@ -18,6 +18,8 @@ class VerificadorEquipo implements VerificadorAcceso {
         BiometricResult.canceled => ResultadoVerificacion.cancelada,
         BiometricResult.notRecognized => ResultadoVerificacion.noReconocida,
         BiometricResult.unavailable => ResultadoVerificacion.noDisponible,
+        // No retira el acceso: el celular puede seguir teniendo biometría.
+        BiometricResult.deviceError => ResultadoVerificacion.fallo,
         BiometricResult.busy => ResultadoVerificacion.ocupada,
         BiometricResult.lockedOut => ResultadoVerificacion.bloqueada,
       };

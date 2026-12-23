@@ -4,7 +4,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:local_auth/local_auth.dart';
-import 'package:man_power_app/app/acceso/cubierta_acceso.dart';
 import 'package:man_power_app/app/app.dart';
 import 'package:man_power_app/core/network/api_exception.dart';
 import 'package:man_power_app/core/network/network_providers.dart';
@@ -17,6 +16,8 @@ import 'package:man_power_app/core/widgets/widgets.dart';
 import 'package:man_power_app/features/auth/presentation/acceso_biometrico_view_model.dart';
 import 'package:man_power_app/features/auth/public/ui.dart';
 import 'package:man_power_app/features/marcacion_movil/presentation/marcar_asistencia_sheet.dart';
+import 'package:man_power_app/features/marcacion_movil/domain/servicios_marcacion.dart';
+import 'package:man_power_app/features/marcacion_movil/presentation/envio_marcacion_view_model.dart';
 import 'package:man_power_app/features/perfil/domain/carga_recordatorio.dart';
 
 import '../features/auth/login_harness.dart';
@@ -31,11 +32,29 @@ class _Notificaciones extends SilentLocalNotifications {
   Stream<String> get pulsaciones => pulsadas.stream;
 }
 
+/// Marcación con el mismo teléfono que el acceso.
+class _RelojMarcacion implements RelojMarcacion {
+  const _RelojMarcacion(this._telefono);
+  final RelojDePrueba _telefono;
+
+  @override
+  MomentoTelefono momento() => MomentoTelefono(
+    utc: _telefono.telefono,
+    monotonico: _telefono.monotonico,
+  );
+
+  @override
+  DateTime servidorUtc() => BusinessClock.nowUtc();
+
+  @override
+  bool get sincronizado => false;
+}
+
 class _App {
   final celular = Celular();
   final sensor = FakeLocalAuth();
   final reloj = RelojDePrueba();
-  final equipo = FakeDeviceServices();
+  late final equipo = FakeDeviceServices()..reloj = _RelojMarcacion(reloj);
   _Notificaciones notificaciones = _Notificaciones();
   bool marcaPorConfirmar = false;
 
@@ -162,6 +181,52 @@ void main() {
     await _tocar(tester, 'Activar acceso biométrico', ultimo: true);
     expect(find.text('Ahora no'), findsNothing);
     expect(find.text('Hoy'), findsOneWidget);
+  });
+
+  testWidgets('cerrar la oferta no es «Ahora no»: se ofrece otra vez', (
+    tester,
+  ) async {
+    final app = _App();
+    await app.abrir(tester);
+    await app.ingresar(tester);
+    Future<void> reingresar() async {
+      await _pedirSalir(tester);
+      await _tocar(tester, 'Cerrar sesión', ultimo: true);
+      await tester.enterText(find.byType(TextField).at(0), 'mgarcia');
+      await tester.enterText(find.byType(TextField).at(1), 'secreto123');
+      await _tocar(tester, 'Iniciar sesión');
+    }
+
+    await tester.tap(find.bySemanticsLabel('Cerrar'));
+    await tester.pumpAndSettle();
+    await reingresar();
+    await _tocar(tester, 'Ahora no');
+    await reingresar();
+    expect(find.text('Hoy'), findsOneWidget);
+    expect(find.text('Ahora no'), findsNothing);
+  });
+
+  testWidgets('cerrar la oferta mientras activa: termina bien y no se '
+      'guarda un rechazo', (tester) async {
+    final app = _App();
+    await app.abrir(tester);
+    await app.ingresar(tester);
+    final dialogo = Completer<void>();
+    app.sensor.espera = dialogo;
+    await tester.tap(find.text('Activar acceso biométrico').last);
+    await tester.pump();
+    await tester.binding.handlePopRoute();
+    await tester.pump(const Duration(seconds: 1));
+    dialogo.complete();
+    await tester.pumpAndSettle();
+    expect(find.text('Ahora no'), findsNothing);
+    expect(find.text('Hoy'), findsOneWidget);
+    // Quedó activado: al abrir otra vez, pide.
+    app.sensor
+      ..espera = null
+      ..respuesta = _cancelado;
+    await app.abrir(tester);
+    expect(_desbloqueo, findsOneWidget);
   });
 
   testWidgets('en iPhone los textos dicen Face ID', (tester) async {
@@ -333,8 +398,62 @@ void main() {
     await _tocar(tester, 'Volver');
     expect(find.text('Entrar con huella o rostro'), findsOneWidget);
     await _tocar(tester, 'Usar contraseña');
-    await _tocar(tester, 'Continuar con contraseña');
+    await _tocar(tester, 'Continuar');
     expect(find.text('Bienvenido'), findsOneWidget);
+  });
+
+  group('«Usar contraseña» avisa de los cambios sin guardar', () {
+    Future<void> bloquearYElegir(WidgetTester tester, _App app) async {
+      app.sensor.respuesta = _cancelado;
+      await _ciclo(tester, _salir);
+      app.reloj.suspender(const Duration(hours: 1));
+      await _ciclo(tester, _volver);
+      await _tocar(tester, 'Usar contraseña');
+    }
+
+    Future<void> solicitar(WidgetTester tester) async {
+      await tester.tap(find.bySemanticsLabel('Solicitar vacaciones'));
+      await tester.pumpAndSettle();
+    }
+
+    const perderas = 'Se perderán los cambios sin guardar.';
+
+    testWidgets('formulario abierto sin tocar: no avisa', (tester) async {
+      final app = _App();
+      await app.activado(tester);
+      await solicitar(tester);
+      await bloquearYElegir(tester, app);
+      expect(find.text('Bienvenido'), findsOneWidget);
+    });
+
+    testWidgets('solo el motivo escrito: avisa, y volver lo conserva', (
+      tester,
+    ) async {
+      final app = _App();
+      await app.activado(tester);
+      await solicitar(tester);
+      await tester.enterText(find.byType(TextField).last, 'Viaje familiar');
+      await bloquearYElegir(tester, app);
+      expect(find.text(perderas), findsOneWidget);
+      // No se enseña lo escrito.
+      expect(find.text('Viaje familiar').hitTestable(), findsNothing);
+      await _tocar(tester, 'Volver');
+      app.sensor.respuesta = true;
+      await _tocar(tester, 'Entrar con huella o rostro');
+      expect(find.text('Viaje familiar'), findsOneWidget);
+    });
+
+    testWidgets('con una marca por confirmar, un solo aviso', (tester) async {
+      final app = _App()..marcaPorConfirmar = true;
+      await app.activado(tester);
+      await solicitar(tester);
+      await tester.enterText(find.byType(TextField).last, 'Viaje familiar');
+      await bloquearYElegir(tester, app);
+      expect(find.textContaining(perderas), findsOneWidget);
+      expect(find.textContaining('por confirmar'), findsOneWidget);
+      await _tocar(tester, 'Continuar');
+      expect(find.text('Bienvenido'), findsOneWidget);
+    });
   });
 
   group('recordatorio con la app bloqueada', () {
@@ -407,37 +526,97 @@ void main() {
     expect(app.equipo.escuchas, 0);
   });
 
-  testWidgets('la respuesta de una marca llega bloqueada: se ve al '
-      'desbloquear', (tester) async {
-    final app = _App();
-    await app.activado(tester);
-    app.equipo.instalacion = app.celular.installationId;
-    app.notificaciones.pulsadas.add(const CargaRecordatorio(3).codificar());
-    await tester.pumpAndSettle();
-    app.equipo.esperaFirma = Completer();
-    await tester.tap(
-      find.widgetWithText(PrimaryButton, 'Marcar asistencia').last,
-    );
-    await tester.pump();
-    app.sensor.respuesta = _cancelado;
-    for (final e in _salir) {
-      tester.binding.handleAppLifecycleStateChanged(e);
-    }
-    app.reloj.suspender(const Duration(hours: 1));
-    for (final e in _volver) {
-      tester.binding.handleAppLifecycleStateChanged(e);
-    }
-    await tester.pump();
-    app.equipo.esperaFirma!.complete();
-    await tester.pumpAndSettle();
-    expect(app.marcas, 1);
-    expect(find.textContaining('Marca enviada').hitTestable(), findsNothing);
+  group('marca autorizada antes del bloqueo', () {
+    late _App app;
 
-    app.sensor.respuesta = true;
-    await _tocar(tester, 'Entrar con huella o rostro');
-    expect(find.textContaining('Marca enviada').hitTestable(), findsOneWidget);
-    // La verificación del acceso no cuenta para la marca, ni al revés.
-    expect(app.equipo.biometrias, 1);
+    /// Sesión con el acceso activo y Marcar abierta; pulsa el botón.
+    Future<void> marcar(WidgetTester tester) async {
+      await app.activado(tester);
+      app.equipo.instalacion = app.celular.installationId;
+      app.notificaciones.pulsadas.add(const CargaRecordatorio(3).codificar());
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.widgetWithText(PrimaryButton, 'Marcar asistencia').last,
+      );
+      await tester.pump();
+      app.sensor.respuesta = _cancelado;
+    }
+
+    void bloquear(WidgetTester tester) =>
+        ProviderScope.containerOf(tester.element(find.byType(KaisApp)))
+            .read(accesoBiometricoProvider.notifier)
+            .bloquear();
+
+    Finder visible(String texto) => find.textContaining(texto).hitTestable();
+
+    Future<void> desbloquear(WidgetTester tester) async {
+      app.sensor.respuesta = true;
+      await _tocar(tester, 'Entrar con huella o rostro');
+    }
+
+    setUp(() => app = _App());
+
+    testWidgets('ya enviada: la respuesta llega bloqueada y se ve al '
+        'desbloquear', (tester) async {
+      final respuesta = Completer<void>();
+      app.celular.backend.interceptarSiguiente('POST', '/movil/marcaciones', (
+        procesar,
+      ) async {
+        await respuesta.future;
+        return procesar();
+      });
+      await marcar(tester);
+      for (var i = 0; i < 20 && app.marcas == 0; i++) {
+        await tester.pump(const Duration(milliseconds: 10));
+      }
+      expect(app.marcas, 1);
+      for (final e in _salir) {
+        tester.binding.handleAppLifecycleStateChanged(e);
+      }
+      app.reloj.suspender(const Duration(hours: 1));
+      for (final e in _volver) {
+        tester.binding.handleAppLifecycleStateChanged(e);
+      }
+      await tester.pump();
+      respuesta.complete();
+      await tester.pumpAndSettle();
+      expect(_desbloqueo, findsOneWidget);
+      expect(visible('Marca registrada'), findsNothing);
+
+      await desbloquear(tester);
+      expect(visible('Marca registrada'), findsOneWidget);
+      expect(app.marcas, 1);
+      // La verificación del acceso no cuenta para la marca, ni al revés.
+      expect(app.equipo.biometrias, 1);
+    });
+
+    testWidgets('aún firmando: bloquear enseguida no la cancela', (
+      tester,
+    ) async {
+      app.equipo.esperaFirma = Completer();
+      await marcar(tester);
+      bloquear(tester);
+      app.equipo.esperaFirma!.complete();
+      await tester.pumpAndSettle();
+      expect(app.marcas, 1);
+      await desbloquear(tester);
+      expect(visible('Marca registrada'), findsOneWidget);
+    });
+
+    testWidgets('sin posición reciente no enciende el GPS bloqueada', (
+      tester,
+    ) async {
+      app.equipo.esperaBiometria = Completer();
+      await marcar(tester);
+      bloquear(tester);
+      app.reloj.avanzar(const Duration(seconds: 31));
+      app.equipo.esperaBiometria!.complete();
+      await tester.pumpAndSettle();
+      expect(app.equipo.posicionesPedidas, 0);
+      expect(app.marcas, 0);
+      await desbloquear(tester);
+      expect(visible('No encontramos tu ubicación.'), findsOneWidget);
+    });
   });
 
   testWidgets('la sesión vence bloqueada: al login', (tester) async {
