@@ -15,13 +15,18 @@ import '../../features/auth/public/ui.dart';
 import '../../features/avisos/presentation/avisos_providers.dart';
 import '../../features/avisos/presentation/widgets/mascota_flotante.dart';
 import '../../features/perfil/presentation/recordatorios_sync.dart';
+import '../../features/tutorial/public/providers.dart';
+import '../../features/tutorial/public/ui.dart';
 import '../../features/vacaciones/public/ui.dart';
+import '../../shared/domain/tutorial/objetivo_tutorial.dart';
 import '../../shared/presentation/mascota/mascota_avatar.dart';
 import '../../shared/presentation/mascota/vuelo_mascota.dart';
+import '../../shared/presentation/tutorial/ancla_tutorial.dart';
 import '../avisos/anunciar_actualizacion.dart';
 import '../avisos/anunciar_vacaciones.dart';
 import '../router/app_destinations.dart';
 import '../router/app_routes.dart';
+import '../tutorial/capa_tutorial.dart';
 
 /// Contenedor de las pestañas principales con la barra inferior translúcida.
 /// Barra Liquid Glass disponible (iOS 26 o superior). Se consulta una vez.
@@ -69,11 +74,18 @@ class _MainShellState extends ConsumerState<MainShell>
   /// Tras entrar con la contraseña, una vez: entrar con huella o rostro.
   Future<void> _ofrecerAcceso() async {
     final acceso = ref.read(accesoBiometricoProvider.notifier);
-    if (!await acceso.tomarOferta() || !mounted) return;
-    if (await showActivarAccesoSheet(context) == false) {
-      await acceso.rechazarOferta();
+    try {
+      if (!await acceso.tomarOferta() || !mounted) return;
+      if (await showActivarAccesoSheet(context) == false) {
+        await acceso.rechazarOferta();
+      }
+    } finally {
+      // Después, y no a la vez, puede ofrecerse el tutorial.
+      if (mounted) setState(() => _ofertasResueltas = true);
     }
   }
+
+  bool _ofertasResueltas = false;
 
   @override
   void dispose() {
@@ -202,6 +214,27 @@ class _MainShellState extends ConsumerState<MainShell>
     final mostrarMascota = ref.watch(mostrarMascotaProvider);
     final vuelo = ref.watch(vueloMascotaProvider);
     final bloqueada = ref.watch(appBloqueadaProvider);
+    // Guiando está con la persona: a su lugar vuelve cuando se señala a sí
+    // misma.
+    final guiando = ref.watch(
+      tutorialViewModelProvider.select((s) => s.activo),
+    );
+    final senalada = ref.watch(
+      tutorialViewModelProvider.select(
+        (s) =>
+            s is TutorialEnPaso &&
+            s.paso.objetivo == ObjetivoTutorial.mascotaFlotante,
+      ),
+    );
+    // Lo que tenga que avisar lo dice después: el tutorial está por empezar.
+    final porOfrecer =
+        ref.watch(tutorialAutomaticoProvider) &&
+        ref.watch(
+          tutorialViewModelProvider.select(
+            (s) => s is TutorialInactivo && s.porOfrecer,
+          ),
+        ) &&
+        appDestinations[navigationShell.currentIndex].path == AppRoutes.inicio;
     final mascotaVisible =
         usuarioId != null && mostrarMascota && !enPerfil && !conTeclado;
 
@@ -244,52 +277,91 @@ class _MainShellState extends ConsumerState<MainShell>
     );
 
     if (usuarioId == null) return scaffold;
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        // Centrada sobre la pestaña Perfil (la última de la barra).
-        final ranura =
-            (constraints.maxWidth - AppSpacing.xs * 2) /
-            (appDestinations.length + (sinEmpleado ? 0 : 1));
-        final derecha =
-            (AppSpacing.xs + ranura / 2 - (MascotaFlotante.tamano + 6) / 2)
-                .clamp(AppSpacing.sm, double.infinity);
-        const lado = MascotaFlotante.tamano + 6;
-        _caraFlotante = Rect.fromLTWH(
-          constraints.maxWidth - derecha - lado,
-          constraints.maxHeight - _altoBarra - AppSpacing.sm - lado,
-          lado,
-          lado,
-        );
-        final desde = _vueloDesde;
-        final hasta = _vueloHasta;
-        return Stack(
-          key: _stackKey,
-          children: [
-            scaffold,
-            Positioned(
-              right: 0,
-              bottom: _altoBarra + AppSpacing.sm,
-              // Mientras viaja, solo se ve la mascota que vuela.
-              child: Opacity(
-                opacity: vuelo == VueloMascota.quieta ? 1 : 0,
-                child: MascotaFlotante(
-                  semilla: semillaMascota(usuarioId),
-                  // Bloqueada no habla: nadie vería el aviso.
-                  visible: mascotaVisible && !bloqueada,
-                  derecha: derecha,
+    return PopScope(
+      canPop: !guiando,
+      onPopInvokedWithResult: (salio, _) {
+        if (!salio) ref.read(tutorialViewModelProvider.notifier).anterior();
+      },
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          // Centrada sobre la pestaña Perfil (la última de la barra).
+          final ranura =
+              (constraints.maxWidth - AppSpacing.xs * 2) /
+              (appDestinations.length + (sinEmpleado ? 0 : 1));
+          final derecha =
+              (AppSpacing.xs + ranura / 2 - (MascotaFlotante.tamano + 6) / 2)
+                  .clamp(AppSpacing.sm, double.infinity);
+          const lado = MascotaFlotante.tamano + 6;
+          _caraFlotante = Rect.fromLTWH(
+            constraints.maxWidth - derecha - lado,
+            constraints.maxHeight - _altoBarra - AppSpacing.sm - lado,
+            lado,
+            lado,
+          );
+          final desde = _vueloDesde;
+          final hasta = _vueloHasta;
+          return Stack(
+            key: _stackKey,
+            children: [
+              // Durante el tutorial nada de debajo se toca, se lee ni recibe el
+              // foco de un teclado.
+              AbsorbPointer(
+                absorbing: guiando,
+                child: ExcludeSemantics(
+                  excluding: guiando,
+                  child: ExcludeFocus(excluding: guiando, child: scaffold),
                 ),
               ),
-            ),
-            if (desde != null && hasta != null)
-              MascotaEnVuelo(
-                semilla: semillaMascota(usuarioId),
-                desde: desde,
-                hasta: hasta,
-                progreso: _vuelo,
+              Positioned(
+                right: 0,
+                bottom: _altoBarra + AppSpacing.sm,
+                // Mientras viaja, solo se ve la mascota que vuela.
+                child: Opacity(
+                  opacity: vuelo == VueloMascota.quieta ? 1 : 0,
+                  child: AbsorbPointer(
+                    absorbing: guiando,
+                    child: ExcludeSemantics(
+                      excluding: guiando,
+                      child: MascotaFlotante(
+                        semilla: semillaMascota(usuarioId),
+                        // Bloqueada no habla: nadie vería el aviso.
+                        visible:
+                            mascotaVisible &&
+                            !bloqueada &&
+                            (!guiando || senalada),
+                        derecha: derecha,
+                        callada: porOfrecer || senalada,
+                        gesto: senalada
+                            ? GuiaTutorial.gestoDe(
+                                ObjetivoTutorial.mascotaFlotante,
+                              )
+                            : null,
+                      ),
+                    ),
+                  ),
+                ),
               ),
-          ],
-        );
-      },
+              if (desde != null && hasta != null)
+                MascotaEnVuelo(
+                  semilla: semillaMascota(usuarioId),
+                  desde: desde,
+                  hasta: hasta,
+                  progreso: _vuelo,
+                ),
+              Positioned.fill(
+                child: CapaTutorial(
+                  semilla: semillaMascota(usuarioId),
+                  pestana: navigationShell.currentIndex,
+                  irA: navigationShell.goBranch,
+                  ranuraDe: (i) => _ranuraDe(i, conSolicitar: !sinEmpleado),
+                  altoBarra: _altoBarra,
+                  ofertasResueltas: _ofertasResueltas,
+                ),
+              ),
+            ],
+          );
+        },
+      ),
     );
   }
 
@@ -316,9 +388,11 @@ class _MainShellState extends ConsumerState<MainShell>
         ),
       ),
     );
-    if (defaultTargetPlatform != TargetPlatform.iOS) return propia;
     // Solo iOS 26+ tiene Liquid Glass; se consulta una vez por arranque.
-    if (ref.watch(liquidGlassProvider).value != true) return propia;
+    if (defaultTargetPlatform == TargetPlatform.iOS) {
+      ref.watch(liquidGlassProvider);
+    }
+    if (!_barraNativa) return propia;
 
     // Posición del "+" dentro de la barra nativa (al medio). Sin él, ningún
     // índice llega a esta posición.
@@ -334,44 +408,92 @@ class _MainShellState extends ConsumerState<MainShell>
             _pildoraLiquidGlass(size, MediaQuery.paddingOf(context).bottom),
         // Una sola instancia: el plugin (1.x, Material clásico) actualiza
         // claro/oscuro en vivo. Recrearla la devolvía a la primera pestaña.
-        child: NativeGlassNavBar(
-          tabs: [
-            for (final (i, d) in appDestinations.indexed) ...[
-              if (i == mitad)
-                const NativeGlassNavBarItem(
-                  label: 'Solicitar',
-                  symbol: 'plus.circle.fill',
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            NativeGlassNavBar(
+              tabs: [
+                for (final (i, d) in appDestinations.indexed) ...[
+                  if (i == mitad)
+                    const NativeGlassNavBarItem(
+                      label: 'Solicitar',
+                      symbol: 'plus.circle.fill',
+                    ),
+                  NativeGlassNavBarItem(
+                    label: d.label,
+                    symbol: d.simbolo,
+                    selectedSymbol: d.simboloSeleccionado,
+                  ),
+                ],
+              ],
+              currentIndex: actual < mitad ? actual : actual + 1,
+              tintColor: context.colors.primary,
+              onTap: (i) {
+                // Durante el cambio de tema los toques están bloqueados: un
+                // cambio de pestaña ahí lo emite UIKit solo, no el usuario.
+                if (ThemeTransition.isRunning(context)) {
+                  setState(() {});
+                  return;
+                }
+                if (i == mitad) {
+                  showSolicitarVacacionesSheet(context);
+                  // El "+" no es una pestaña: se reconstruye para que la barra
+                  // nativa vuelva a marcar la pestaña actual.
+                  setState(() {});
+                  return;
+                }
+                _irA(i < mitad ? i : i - 1);
+              },
+              // Sin respaldo: el soporte ya se comprobó arriba, y al recrearse
+              // no debe asomar la barra de Android ni un instante.
+            ),
+            // El "+" lo dibuja iOS, siempre al centro: aquí solo se marca.
+            if (conSolicitar)
+              Positioned.fill(
+                bottom: MediaQuery.paddingOf(context).bottom > 0 ? 19 : 8,
+                child: const IgnorePointer(
+                  child: Center(
+                    child: AnclaTutorial(
+                      objetivo: ObjetivoTutorial.solicitarVacaciones,
+                      radio: 24,
+                      child: SizedBox.square(dimension: 48),
+                    ),
+                  ),
                 ),
-              NativeGlassNavBarItem(
-                label: d.label,
-                symbol: d.simbolo,
-                selectedSymbol: d.simboloSeleccionado,
               ),
-            ],
           ],
-          currentIndex: actual < mitad ? actual : actual + 1,
-          tintColor: context.colors.primary,
-          onTap: (i) {
-            // Durante el cambio de tema los toques están bloqueados: un
-            // cambio de pestaña ahí lo emite UIKit solo, no el usuario.
-            if (ThemeTransition.isRunning(context)) {
-              setState(() {});
-              return;
-            }
-            if (i == mitad) {
-              showSolicitarVacacionesSheet(context);
-              // El "+" no es una pestaña: se reconstruye para que la barra
-              // nativa vuelva a marcar la pestaña actual.
-              setState(() {});
-              return;
-            }
-            _irA(i < mitad ? i : i - 1);
-          },
-          // Sin respaldo: el soporte ya se comprobó arriba, y al recrearse
-          // no debe asomar la barra de Android ni un instante.
         ),
       ),
     );
+  }
+
+  bool get _barraNativa =>
+      defaultTargetPlatform == TargetPlatform.iOS &&
+      ref.read(liquidGlassProvider).value == true;
+
+  /// Lugar de una pestaña en la barra, en coordenadas de la pantalla.
+  Rect? _ranuraDe(int pestana, {required bool conSolicitar}) {
+    final caja = _barraKey.currentContext?.findRenderObject();
+    if (caja is! RenderBox || !caja.hasSize) return null;
+    final zonaSegura = MediaQuery.paddingOf(context).bottom;
+    final barra = _barraNativa
+        ? _pildoraLiquidGlass(caja.size, zonaSegura).outerRect
+        : Rect.fromLTRB(
+            AppSpacing.xs,
+            0,
+            caja.size.width - AppSpacing.xs,
+            caja.size.height - zonaSegura,
+          );
+    final mitad = (appDestinations.length / 2).ceil();
+    final ancho =
+        barra.width / (appDestinations.length + (conSolicitar ? 1 : 0));
+    final lugar = conSolicitar && pestana >= mitad ? pestana + 1 : pestana;
+    return Rect.fromLTWH(
+      barra.left + ancho * lugar,
+      barra.top,
+      ancho,
+      barra.height,
+    ).shift(caja.localToGlobal(Offset.zero));
   }
 
   /// Píldora flotante de la barra Liquid Glass (iOS 26) dentro de su caja de
@@ -467,21 +589,25 @@ class _AccionCentral extends StatelessWidget {
         child: TapScale(
           semanticLabel: 'Solicitar vacaciones',
           onTap: () => showSolicitarVacacionesSheet(context),
-          child: Container(
-            width: 44,
-            height: 44,
-            decoration: BoxDecoration(
-              color: colors.primary,
-              shape: BoxShape.circle,
-              boxShadow: const [
-                BoxShadow(
-                  color: Color(0x1F000000),
-                  blurRadius: 4,
-                  offset: Offset(0, 1),
-                ),
-              ],
+          child: AnclaTutorial(
+            objetivo: ObjetivoTutorial.solicitarVacaciones,
+            radio: 22,
+            child: Container(
+              width: 44,
+              height: 44,
+              decoration: BoxDecoration(
+                color: colors.primary,
+                shape: BoxShape.circle,
+                boxShadow: const [
+                  BoxShadow(
+                    color: Color(0x1F000000),
+                    blurRadius: 4,
+                    offset: Offset(0, 1),
+                  ),
+                ],
+              ),
+              child: Icon(Icons.add_rounded, size: 24, color: colors.onPrimary),
             ),
-            child: Icon(Icons.add_rounded, size: 24, color: colors.onPrimary),
           ),
         ),
       ),

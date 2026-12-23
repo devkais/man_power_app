@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:local_auth/local_auth.dart';
 import 'package:man_power_app/app/app.dart';
+import 'package:man_power_app/app/tutorial/capa_tutorial.dart';
 import 'package:man_power_app/core/network/api_exception.dart';
 import 'package:man_power_app/core/network/network_providers.dart';
 import 'package:man_power_app/core/notifications/local_notifications.dart';
@@ -19,6 +20,7 @@ import 'package:man_power_app/features/marcacion_movil/presentation/marcar_asist
 import 'package:man_power_app/features/marcacion_movil/domain/servicios_marcacion.dart';
 import 'package:man_power_app/features/marcacion_movil/presentation/envio_marcacion_view_model.dart';
 import 'package:man_power_app/features/perfil/domain/carga_recordatorio.dart';
+import 'package:man_power_app/features/tutorial/public/providers.dart';
 
 import '../features/auth/login_harness.dart';
 import '../support/fake_device_services.dart';
@@ -57,6 +59,7 @@ class _App {
   late final equipo = FakeDeviceServices()..reloj = _RelojMarcacion(reloj);
   _Notificaciones notificaciones = _Notificaciones();
   bool marcaPorConfirmar = false;
+  bool tutorialAutomatico = false;
 
   /// Abre la app de cero, con lo que quedó guardado.
   Future<void> abrir(WidgetTester tester) async {
@@ -74,7 +77,10 @@ class _App {
       ProviderScope(
         retry: reintentoLectura,
         overrides: [
-          ...await celular.overrides(notificaciones: notificaciones),
+          ...await celular.overrides(
+            notificaciones: notificaciones,
+            tutorialAutomatico: tutorialAutomatico,
+          ),
           localBiometricsProvider.overrideWithValue(LocalBiometrics(sensor)),
           relojAccesoProvider.overrideWithValue(
             () => MomentoTelefono(
@@ -308,6 +314,88 @@ void main() {
     await _ciclo(tester, _volver);
     expect(find.text('Hoy').hitTestable(), findsOneWidget);
     expect(app.sensor.dialogos, 0);
+  });
+
+  group('el tutorial se ofrece solo', () {
+    final bienvenida = find.textContaining('¿Te muestro la app?');
+    Future<void> esperar(WidgetTester tester) async {
+      await tester.pump(CapaTutorial.calma);
+      await tester.pump(CapaTutorial.calma);
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('después de decidir sobre la huella o el rostro', (
+      tester,
+    ) async {
+      final app = _App()..tutorialAutomatico = true;
+      await app.abrir(tester);
+      await app.ingresar(tester);
+      await esperar(tester);
+      expect(find.text('Ahora no'), findsOneWidget);
+      expect(bienvenida, findsNothing);
+      await _tocar(tester, 'Ahora no');
+      await esperar(tester);
+      expect(bienvenida.hitTestable(), findsOneWidget);
+    });
+
+    testWidgets('bloqueada espera al desbloqueo, también al abrir', (
+      tester,
+    ) async {
+      // Lo activó antes de que existiera el tutorial.
+      final app = _App();
+      await app.activado(tester);
+      app
+        ..tutorialAutomatico = true
+        ..sensor.respuesta = _cancelado;
+      await app.abrir(tester);
+      await esperar(tester);
+      expect(_desbloqueo, findsOneWidget);
+      expect(bienvenida, findsNothing);
+
+      app.sensor.respuesta = true;
+      await tester.tap(find.text('Entrar con huella o rostro'));
+      for (var i = 0; i < 40 && find.text('Hoy').evaluate().isEmpty; i++) {
+        await tester.pump(const Duration(milliseconds: 10));
+      }
+      app.sensor.respuesta = _cancelado;
+      ProviderScope.containerOf(tester.element(find.byType(KaisApp)))
+          .read(accesoBiometricoProvider.notifier)
+          .bloquear();
+      await esperar(tester);
+      expect(_desbloqueo, findsOneWidget);
+      expect(bienvenida, findsNothing);
+
+      app.sensor.respuesta = true;
+      await _tocar(tester, 'Entrar con huella o rostro');
+      await esperar(tester);
+      expect(bienvenida.hitTestable(), findsOneWidget);
+    });
+  });
+
+  testWidgets('bloqueada a mitad del tutorial: se tapa y sigue en el mismo '
+      'paso', (tester) async {
+    final app = _App();
+    await app.activado(tester);
+    final c = ProviderScope.containerOf(tester.element(find.byType(KaisApp)));
+    unawaited(c.read(tutorialViewModelProvider.notifier).repetir());
+    await tester.pumpAndSettle();
+    await _tocar(tester, 'Siguiente');
+    final frase = find.text('Aquí marcas, con tu huella o rostro.');
+    expect(frase.hitTestable(), findsOneWidget);
+
+    app.sensor.respuesta = _cancelado;
+    c.read(accesoBiometricoProvider.notifier).bloquear();
+    await tester.pumpAndSettle();
+    expect(_desbloqueo.hitTestable(), findsOneWidget);
+    expect(frase.hitTestable(), findsNothing);
+    expect(await tester.binding.handlePopRoute(), isTrue);
+
+    app.sensor.respuesta = true;
+    await _tocar(tester, 'Entrar con huella o rostro');
+    expect(_desbloqueo, findsNothing);
+    expect(frase.hitTestable(), findsOneWidget);
+    await _tocar(tester, 'Saltar');
+    expect(frase, findsNothing);
   });
 
   testWidgets('salir ofrece bloquear, sin cerrar la sesión', (tester) async {

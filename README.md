@@ -102,9 +102,10 @@ e informa qué cambiaste, qué comprobaste y qué quedó sin comprobar.
 | `asistencias` | Resumen del mes, jornadas por tramos y marcaciones del reloj y del celular, con su estado y la jornada de hoy en vivo |
 | `marcacion_movil` | Hoja para marcar la asistencia desde el celular: ubicación y sucursal más cercana, huella o rostro y resultado ([6.8](#68-marcación-móvil-reglas-del-dominio)). Se abre desde Inicio, Asistencias y los recordatorios de jornada |
 | `vacaciones` | Saldo, solicitudes, detalle, solicitar, editar, reprogramar y anular |
-| `perfil` | Datos del empleado, preferencias (acceso con huella o rostro y modo oscuro), recordatorios, mascota y cuenta |
+| `perfil` | Datos del empleado, preferencias (acceso con huella o rostro y modo oscuro), recordatorios, mascota, tutorial y cuenta |
 | `avisos` | Bandeja de avisos y mascota flotante |
 | `actualizacion` | Busca, descarga e instala versiones nuevas (solo Android) |
+| `tutorial` | Recorrido por la app guiado por la mascota: se ofrece una vez por cuenta y se repite desde Perfil → «Ver tutorial» ([10.4](#104-tutorial)) |
 
 - Modo claro y oscuro, con una transición líquida al cambiarlo.
 - Fuente del sistema operativo: San Francisco en iOS, Roboto en Android.
@@ -229,7 +230,8 @@ man_power_app/
 │   │   ├── router/          Rutas, pestañas (app_destinations) y guardas de sesión
 │   │   ├── notifications/   Qué se abre al pulsar una notificación
 │   │   ├── sesion/          Conecta la política de errores de sesión de Auth con `core/network`
-│   │   └── shell/           Barra inferior (Flutter o Liquid Glass), "Solicitar" y mascota
+│   │   ├── shell/           Barra inferior (Flutter o Liquid Glass), "Solicitar" y mascota
+│   │   └── tutorial/        Lleva a la persona a lo que señala cada paso del tutorial
 │   ├── core/                Infraestructura genérica (inglés)
 │   │   ├── config/          AppConfig (.env) y AppInfo (versión y publicador)
 │   │   ├── errors/          AppException
@@ -244,8 +246,8 @@ man_power_app/
 │   │   ├── utils/           BusinessClock y ServerClock, MomentoTelefono, días hábiles, formatos, JSON
 │   │   └── widgets/         Componentes del sistema de diseño
 │   ├── shared/              Compartido entre módulos
-│   │   ├── domain/          Contrato de avisos y tonos de estado
-│   │   └── presentation/    Encabezado, AsyncValueView, estilos de estado, mascota
+│   │   ├── domain/          Contrato de avisos, tonos de estado y lo que el tutorial puede señalar
+│   │   └── presentation/    Encabezado, AsyncValueView, estilos de estado, mascota, anclas del tutorial
 │   └── features/            Módulos de negocio (español)
 │       ├── actualizacion/
 │       ├── asistencias/
@@ -254,6 +256,7 @@ man_power_app/
 │       ├── inicio/
 │       ├── marcacion_movil/
 │       ├── perfil/
+│       ├── tutorial/
 │       └── vacaciones/
 ├── packages/
 │   └── native_glass_navbar/ Copia local modificada de la barra nativa de iOS
@@ -281,6 +284,7 @@ obligación.
 | `perfil` | ✅ | ✅ | ✅ | Preferencias locales |
 | `actualizacion` | ✅ | ✅ | ✅ | Contratos `PlataformaActualizacion` y `ReleasesRepository` en `domain/`; implementaciones `CanalActualizacion` y `GithubReleasesRepository` en `data/` |
 | `avisos` | compartido | ✅ | ✅ | Su contrato vive en [`shared/domain/avisos/`](lib/shared/domain/avisos/) para que cualquier módulo produzca avisos sin depender de él |
+| `tutorial` | ✅ | ✅ | ✅ | API pública en [`public/`](lib/features/tutorial/public/). Usa `auth` y la preferencia «Mostrar mascota» de `avisos`; no conoce las pantallas que señala (ver [10.4](#104-tutorial)) |
 | `inicio` | — | — | ✅ | Arma su resumen con datos de otros módulos ([`JornadaHoyViewModel`](lib/features/inicio/presentation/jornada_hoy_view_model.dart) combina los de la jornada de hoy; las reglas están en `asistencias/domain/jornada_en_vivo.dart` y se usan desde `asistencias/public/`); si algún día tiene un endpoint propio, tendrá `domain/` y `data/` |
 
 ### 3.5. Arranque
@@ -315,6 +319,9 @@ SplashPage (restaura el token guardado y lo valida con /auth/me;
   sustituye `authErrorHandlerProvider` por el manejador de Auth, así `core/`
   no conoce sus reglas. También resuelve ahí `IntegrityConfig`: una
   simulación de integridad incompatible falla al abrir la app, no al marcar.
+- `main.dart` pide además `tutorialAutomatico: true`: la mascota ofrece el
+  tutorial a quien no lo ha visto ([10.4](#104-tutorial)). Sin ese parámetro,
+  como en las pruebas, no aparece solo.
 - [`app_router.dart`](lib/app/router/app_router.dart) redirige según la
   sesión: mientras se restaura, o si no se pudo comprobar (sin red, 5xx), se
   queda en el splash; sin sesión, al login.
@@ -533,7 +540,8 @@ que otros pueden usar en `features/<x>/public/`, con `export … show …`:
 | `ui.dart` | Widgets y hojas reutilizables | Solo Views |
 
 Hoy lo tienen [`asistencias`](lib/features/asistencias/public/),
-[`auth`](lib/features/auth/public/) y
+[`auth`](lib/features/auth/public/),
+[`tutorial`](lib/features/tutorial/public/) y
 [`vacaciones`](lib/features/vacaciones/public/). Cuando un módulo tiene
 `public/`, los demás módulos y `app/` lo usan **solo desde ahí**; la
 excepción es `app/router/`, que arma las páginas de los módulos que aún no
@@ -571,8 +579,10 @@ regla de nombres. En la lógica, además, se buscan los símbolos
 | Regla | Protección |
 |---|---|
 | `features/avisos/` no importa `app/` ni otros módulos | 🧪 |
-| `shared/domain/avisos/` y `shared/presentation/mascota/` no importan `features/` ni `app/` | 🧪 |
+| `shared/domain/avisos/`, `shared/domain/tutorial/`, `shared/presentation/mascota/` y `shared/presentation/tutorial/` no importan `features/` ni `app/` | 🧪 |
+| `features/tutorial/` no importa `app/` ni otros módulos, salvo `auth/public/` y `avisos/` | 🧪 |
 | Solo `mascota_avatar.dart` importa Blobatar | 🧪 |
+| Solo `foco_tutorial.dart` importa `showcaseview` | 🧪 |
 | Una View no importa `data/` | 🧪 |
 | Una View no usa servicios de infraestructura por medio de providers | 👁 |
 | Un ViewModel no importa Views ni usa `BuildContext`, `WidgetRef` o `Navigator` | 🧪 |
@@ -996,6 +1006,16 @@ del diálogo en español) pide la huella o el rostro. Solo lo usa
 `biometricOnly` (nunca PIN ni patrón); cada módulo lo adapta en su `data/`:
 `BiometriaEquipo` para marcar y `VerificadorEquipo` para entrar.
 
+`showcaseview` (MIT, sin dependencias propias) oscurece la app y deja iluminado
+lo que señala el tutorial. Solo lo usa
+[`foco_tutorial.dart`](lib/features/tutorial/presentation/widgets/foco_tutorial.dart),
+con **un** elemento transparente que viaja de un objetivo a otro. El orden de
+los pasos, las pestañas, el desplazamiento y los botones son de la app: no se
+usan los de la librería. Al actualizarla, revisa que la mascota no reinicie su
+animación en cada cuadro y que el fondo no aparezca como un botón sin nombre en
+el lector de pantalla, por eso va `BlockSemantics` (ambos los cubre
+`tutorial_app_test.dart`).
+
 La ubicación **no** usa `geolocator`: se revisó la versión 14.2.0 y en Android
 solo entrega la hora del GPS de cada posición (`Location.getTime()`), no
 `elapsedRealtimeNanos`, así que no permite saber cuánto tiene una lectura sin
@@ -1332,6 +1352,7 @@ local; si se repite, pasa a los tokens.
 | Selector de fecha | `showAdaptiveDatePicker` (rueda en iOS, calendario en Android) |
 | Carga, error y reintento | `AsyncValueView`, `ErrorMessage` |
 | Pestaña de una cuenta sin empleado vinculado | `PaginaSinEmpleado` |
+| Lo que dice la mascota (globo con punta) | `GloboMascota`, `GloboQueHabla` (`shared/presentation/mascota/`) |
 | Superficie de vidrio y página | `GlassSurface`, `PageScaffold`, `PageScrollView` |
 | Paso en curso de una marca (sin giro con movimiento reducido) | `IndicadorProgreso` (`marcacion_movil/presentation/widgets/`) |
 | Encabezados y textos | `SectionHeader`, `CaptionText`, `StatValue` |
@@ -1436,6 +1457,9 @@ reutilizar.
   paquete. Ver [Agregar una pestaña](#125-agregar-una-pestaña).
 - La mascota flota sobre la última pestaña (Perfil), alineada al borde
   derecho.
+- En la barra nativa, el "+" lo dibuja iOS: una marca invisible en el centro le
+  dice al tutorial dónde está. Si "Solicitar" deja de quedar al centro, hay que
+  moverla (`main_shell.dart`).
 - **Android, botones del sistema:** la app dibuja detrás de las barras del
   sistema (`edgeToEdge`) y la barra propia reserva su margen con `SafeArea`.
   En Android 10 (EMUI) ese margen podía quedarse en 0 tras bloquear la
@@ -1722,7 +1746,7 @@ La app avisa por dos canales que comparten la misma idea de "evento":
 | Canal | Qué es | Dónde vive |
 |---|---|---|
 | **Notificaciones del teléfono** | Recordatorios locales programados, cambios de estado de vacaciones y versión nueva | [`core/notifications/`](lib/core/notifications/), [`recordatorios_sync.dart`](lib/features/perfil/presentation/recordatorios_sync.dart), [`app/avisos/`](lib/app/avisos/) |
-| **Mascota + bandeja de avisos** | La mascota de KAIS habla con una nube; tocar la cara abre la bandeja | [`features/avisos/`](lib/features/avisos/), [`shared/domain/avisos/`](lib/shared/domain/avisos/), [`shared/presentation/mascota/`](lib/shared/presentation/mascota/), [`app/avisos/`](lib/app/avisos/) |
+| **Mascota + bandeja de avisos** | La mascota de KAIS habla con un globo; tocar la cara abre la bandeja | [`features/avisos/`](lib/features/avisos/), [`shared/domain/avisos/`](lib/shared/domain/avisos/), [`shared/presentation/mascota/`](lib/shared/presentation/mascota/), [`app/avisos/`](lib/app/avisos/) |
 
 ### 10.1. Notificaciones del teléfono
 
@@ -1813,14 +1837,20 @@ automáticas se usa `SilentLocalNotifications` o un fake que implementa
 - **Cómo se comporta:**
   - Flota sobre la pestaña Perfil en Inicio, Vacaciones y Asistencias.
   - Se oculta en Perfil y con el teclado abierto.
-  - Cuando hay un aviso nuevo, cambia de expresión y lo dice en una nube
-    durante 5 s. Con navegación accesible, la nube se queda hasta cerrarla.
+  - Cuando hay un aviso nuevo, cambia de expresión y lo dice en un globo
+    durante 5 s. Con navegación accesible, el globo se queda hasta cerrarlo.
   - Habla **una vez por visita** y **una vez por evento**. Una visita es abrir
     la app o volver tras 15 min o más en segundo plano. Los avisos
     **críticos** e **importantes** (por ejemplo, una versión nueva) pueden
     hablar aunque ya haya hablado en esa visita.
   - Si la frase no cabe completa, no habla y queda el contador.
-  - Tocar la nube abre ese aviso; tocar la cara abre la **bandeja**.
+  - Tocar el globo abre ese aviso; tocar la cara abre la **bandeja**.
+- **Cómo habla:** siempre con el mismo globo
+  ([`globo_mascota.dart`](lib/shared/presentation/mascota/globo_mascota.dart)),
+  en los avisos, en Perfil y en el tutorial: muy redondeado, con contorno,
+  **encima** de ella y con la punta hacia su cara. Sale de la punta al hablar y
+  otra vez con cada frase nueva. Dentro va solo lo que dice; los botones van
+  fuera, a su lado ([cómo usarlo](#1210-hacer-hablar-a-la-mascota-en-otra-parte)).
 - **La cara** sale de [Blobatar](https://blobatar.dev) (MIT, local, sin red).
   Es la misma para cada usuario (`semillaMascota(usuario.id)`) y también
   reemplaza las iniciales en Perfil. Solo
@@ -1852,7 +1882,7 @@ automáticas se usa `SilentLocalNotifications` o un fake que implementa
   - Prioridad y tono: `NivelAviso` (`critico`, `importante`, `normal`,
     `informativo`) y `TonoAviso` (`exito`, `atencion`, `informacion`,
     `problema`).
-  - Textos: `frase` (nube), `titulo` y `resumen` (bandeja).
+  - Textos: `frase` (globo), `titulo` y `resumen` (bandeja).
   - Vigencia (`vence`), `puedeHablar` y `accion`.
 - `AccionAviso` es `sealed` (`AbrirSolicitud`, `VerActualizacion`): el
   `switch` de [`ejecutar_accion_aviso.dart`](lib/app/avisos/ejecutar_accion_aviso.dart)
@@ -1878,6 +1908,87 @@ shared/              contrato Aviso y MascotaAvatar — no importa features/
 | Acceso con huella o rostro: id de la cuenta e `installationId` | [`local_acceso_biometrico_repository.dart`](lib/features/auth/data/local_acceso_biometrico_repository.dart) | `kais-acceso-biometrico` | Hasta desactivarlo, cerrar sesión o entrar con otra cuenta |
 | «Ahora no» al acceso: id de la última cuenta que lo dijo | El mismo | `kais-acceso-biometrico-rechazado` | Hasta que se active o lo rechace otra cuenta |
 | Señal «restauración bloqueada» (ver 6.2) | [`session_restore_lock.dart`](lib/core/storage/session_restore_lock.dart) | `kais-restauracion-bloqueada` | Hasta que el token queda borrado o se guarda uno nuevo |
+| Versión del tutorial que vio cada cuenta (0 o ausente: ninguna) | [`local_tutorial_repository.dart`](lib/features/tutorial/data/local_tutorial_repository.dart) | `tutorial-visto-<id de cuenta>` | Hasta desinstalar la app o borrar sus datos; cerrar sesión no la borra |
+
+### 10.4. Tutorial
+
+La mascota de cada persona recorre la app y explica cada parte en una frase.
+Se ofrece sola una vez por cuenta, también a quien actualiza desde una versión
+sin tutorial, y se repite desde Perfil → Asistente → «Ver tutorial».
+
+**Cuándo se ofrece.** Se guarda un número por cuenta y se compara con
+`versionTutorial`, que no es la versión de la app:
+
+| Situación | Guardado | ¿Se ofrece? |
+|---|---|---|
+| Nunca lo vio, o actualizó desde una app sin tutorial | Nada (0) | Sí |
+| Tocó «Empezar» o «Ahora no», aunque cierre la app a mitad | 1 | No |
+| Cerró la app, o se interrumpió la bienvenida, sin responder | Nada (0) | En la próxima apertura |
+| Cerró sesión y volvió a entrar | 1 | No |
+| Entra otra cuenta en el mismo celular | El suyo | Según su número |
+| El valor está dañado | Cuenta como 0 | Sí |
+| No se pudo guardar | Se reintenta al cerrar el tutorial | No en esta apertura |
+
+**En qué momento.** La bienvenida («¿Te muestro la app?») aparece cuando todo
+esto se cumple durante `CapaTutorial.calma`; si algo cambia, vuelve a esperar:
+
+- se está en Inicio, con la app en primer plano y desbloqueada;
+- ya se respondió o cerró la oferta de entrar con huella o rostro;
+- no hay hojas, diálogos ni permisos del sistema encima, y el tema no está
+  cambiando.
+
+Si la app se abrió desde un recordatorio, Marcar va primero y la bienvenida
+queda para la próxima apertura. Mientras está por ofrecerse, la mascota de
+Inicio no dice avisos: los dice al terminar.
+
+**Los pasos** salen de
+[`guion_tutorial.dart`](lib/features/tutorial/domain/guion_tutorial.dart), solo
+con lo que la persona tiene en su app:
+
+| Paso | Señala (`ObjetivoTutorial`) | Quién lo ve |
+|---|---|---|
+| Horas y marcas de hoy | `tarjetaHoy` | Con empleado vinculado |
+| Marcar | `marcarAsistencia` | Con empleado vinculado |
+| Días de vacaciones | `saldoVacaciones` | Con empleado y permiso `ver` |
+| Pedir vacaciones | `solicitarVacaciones` | Con empleado y permiso `crear` |
+| Mes día por día | `selectorAsistencias` | Con empleado vinculado |
+| Preferencias | `preferencias` | Todos |
+| Avisos | `mascotaFlotante` o, con la mascota apagada, `campanaAvisos` | Todos |
+
+La lista queda fija al empezar: un cambio de permisos a mitad no la altera.
+
+**Cómo se comporta:**
+
+- En el globo va la frase con un punto por paso (el actual, más largo);
+  «Saltar» y «Siguiente» quedan junto a la mascota.
+- «Siguiente» abre la pestaña del paso, desplaza la página si hace falta y lleva
+  el foco y a la mascota hasta lo señalado. Nada de debajo se puede tocar ni lo
+  lee el lector de pantalla.
+- Si lo señalado no aparece (sin conexión, sin cuenta de vacaciones), se
+  señala su pestaña; si llega después, el foco va hacia él.
+- Lo que es muy alto (texto ampliado, celular pequeño o echado) se ilumina solo
+  en parte, para que quepa la mascota. Echado, el globo es más ancho.
+- **Accesibilidad:** el lector de pantalla solo encuentra el globo y los
+  botones, y lee cada frase con su avance («… 2 de 7»); un teclado solo llega a
+  los botones. Con las animaciones reducidas, el foco salta en vez de viajar.
+- En el último paso la mascota ya está en su lugar: tocarla termina el tutorial
+  y abre los avisos.
+- Atrás de Android vuelve al paso anterior; en el primero, cierra.
+- Mientras guía, la mascota flotante y la de Perfil no se ven, ni se dicen
+  avisos.
+- Bloqueada, KAIS lo tapa y al desbloquear sigue en el mismo paso. Pulsar un
+  recordatorio lo cierra y abre Marcar. Cerrar la sesión lo retira.
+
+**Quién hace qué:**
+
+| Pieza | Responsabilidad |
+|---|---|
+| [`ObjetivoTutorial`](lib/shared/domain/tutorial/objetivo_tutorial.dart) (`shared/`) | Lo que se puede señalar, sin que el tutorial conozca las pantallas |
+| [`TutorialViewModel`](lib/features/tutorial/presentation/tutorial_view_model.dart) | Estado `sealed` (`TutorialInactivo`, `TutorialBienvenida`, `TutorialEnPaso`), acciones y cuándo darlo por visto. Al salir o cambiar de cuenta se retira |
+| [`AnclaTutorial`](lib/shared/presentation/tutorial/ancla_tutorial.dart) (`shared/`) | Envuelve un widget y lo registra como un `ObjetivoTutorial`, sin cambiar cómo se ve |
+| [`GuiaTutorial`](lib/features/tutorial/presentation/widgets/guia_tutorial.dart) | La mascota con su globo, su gesto y sus botones en cada paso |
+| [`FocoTutorial`](lib/features/tutorial/presentation/widgets/foco_tutorial.dart) | Oscurece todo menos lo señalado (`showcaseview`) |
+| [`CapaTutorial`](lib/app/tutorial/capa_tutorial.dart) (`app/`) | Decide el momento de ofrecerlo, abre la pestaña de cada paso (`rutaDeObjetivo`), desplaza la página y mide dónde quedó lo señalado |
 
 ---
 
@@ -2041,6 +2152,125 @@ trabajar.
 4. Un doble en las pruebas; lo que solo se puede comprobar en un teléfono va a
    [Validaciones externas pendientes](#134-validaciones-externas-pendientes).
 
+### 12.9. Cambiar el tutorial
+
+**Agregar un paso:**
+
+1. Si señala algo nuevo, márcalo primero (abajo).
+2. Agrega el `PasoTutorial` en su lugar dentro de `guionTutorial`, con **una
+   frase corta**. Si depende de un permiso, ponle su condición: no se enseña
+   lo que la persona no puede usar.
+3. Si la condición es nueva, agrégala como parámetro y pásala desde
+   `guionTutorialProvider`. No leas pantallas ni otros módulos: la prueba de
+   arquitectura solo permite `auth/public/` y `avisos/`.
+4. Actualiza
+   [`guion_tutorial_test.dart`](test/features/tutorial/guion_tutorial_test.dart)
+   (orden y variantes), la lista `_guion` de
+   [`tutorial_app_test.dart`](test/app/tutorial_app_test.dart) y la tabla de
+   pasos de [10.4](#104-tutorial).
+
+El total («2 de 7») y los puntos se calculan solos.
+
+**Señalar un elemento nuevo:**
+
+1. Agrega su valor a
+   [`ObjetivoTutorial`](lib/shared/domain/tutorial/objetivo_tutorial.dart).
+2. El compilador pide dos casos: su pestaña en `rutaDeObjetivo`
+   ([`capa_tutorial.dart`](lib/app/tutorial/capa_tutorial.dart)) y el gesto de la
+   mascota en `GuiaTutorial.gestoDe`.
+3. En su pantalla, envuélvelo con el radio de sus esquinas:
+
+   ```dart
+   AnclaTutorial(
+     objetivo: ObjetivoTutorial.saldoVacaciones,
+     radio: AppRadius.lg,
+     child: ...,
+   )
+   ```
+
+   La pantalla no necesita nada más: ni claves, ni estado, ni conocer el
+   tutorial. Puede haber el mismo objetivo en varias pestañas (como la
+   campana): se señala el que se ve.
+4. Marca algo pequeño y que esté cuando la pantalla ya cargó. Si vive más
+   abajo en una lista larga, ponlo en su primera parte: las listas solo
+   construyen lo que está cerca de lo visible.
+
+**Llevar el tutorial a una pestaña nueva:** con la pestaña en
+`appDestinations` ([12.5](#125-agregar-una-pestaña)) no hay que configurar nada
+más: basta con que `rutaDeObjetivo` devuelva su ruta. Su página debe usar
+`PageScrollView`, para que se pueda desplazar hasta lo señalado.
+
+**Quitar un paso:** bórralo de `guionTutorial` y, si nadie más lo usa, de
+`ObjetivoTutorial`.
+
+**¿Subir `versionTutorial`?**
+
+| Cambio | ¿Se sube? |
+|---|---|
+| Una función nueva importante que todos deben conocer | Sí: quienes ya lo vieron lo verán otra vez, completo |
+| Corregir una frase, reordenar o quitar un paso | No |
+| Publicar una versión nueva de la app | No |
+
+**Usarlo desde otra parte:** importa
+[`tutorial/public/providers.dart`](lib/features/tutorial/public/providers.dart),
+observa `tutorialViewModelProvider` y llama a sus acciones:
+
+```dart
+ref.read(tutorialViewModelProvider.notifier).repetir();
+```
+
+`TutorialInactivo.porOfrecer` dice si a esta cuenta le falta verlo, y `ofrecer()`
+solo hace algo en ese caso. No lo llames desde una pantalla: el momento lo
+decide `CapaTutorial`.
+
+**Algo nuevo que debe ir antes del tutorial** (una oferta, un aviso que bloquea):
+
+- Si es una hoja, un diálogo o una ruta, no hay que hacer nada: la bienvenida
+  espera a que se cierre.
+- Si tarda en decidirse si aparecerá, súmalo a `_ofertasResueltas` en
+  [`main_shell.dart`](lib/app/shell/main_shell.dart), como la oferta de huella
+  o rostro.
+- Si es más urgente que el recorrido, llama antes a `interrumpir()`, como
+  [`notification_navigation.dart`](lib/app/notifications/notification_navigation.dart).
+
+**En pruebas** no se ofrece solo. Para probarlo, `appOverrides(...,
+tutorialAutomatico: true)` y deja pasar `CapaTutorial.calma`.
+
+**En un celular** aparece solo si esa cuenta no lo ha visto ahí; abrir «Ver
+tutorial» también cuenta como visto. No borres los datos de KAIS para volver a
+verlo: se perdería la identidad del celular y RRHH tendría que aprobarlo otra
+vez. Para repasarlo basta «Ver tutorial».
+
+### 12.10. Hacer hablar a la mascota en otra parte
+
+1. Pon el globo **encima** de la cara con `GloboMascota`. `punta` va de -1
+   (esquina izquierda) a 1 (derecha): elige el lado donde está la mascota.
+
+   ```dart
+   Column(
+     crossAxisAlignment: CrossAxisAlignment.start,
+     children: [
+       GloboQueHabla(
+         frase: frase,
+         punta: -1,
+         child: GloboMascota(punta: -1, child: Text(frase)),
+       ),
+       MascotaAvatar(semilla: semillaMascota(usuario.id), animada: true),
+     ],
+   )
+   ```
+
+2. `GloboQueHabla` repite la salida cuando cambia la frase. Si el globo aparece
+   y se va, usa un `AnimatedSwitcher` con `GloboMascota.transicion(punta)`, como
+   los avisos y Perfil. Los dos respetan el movimiento reducido
+   (`Duration.zero` en el `AnimatedSwitcher`).
+3. Dentro, solo la frase, corta. Los botones van fuera, junto a la mascota.
+4. No cambies colores, contorno ni forma en una pantalla: se cambian en
+   `globo_mascota.dart` y valen para toda la app.
+
+Para un aviso no hace falta nada de esto: produce un `Aviso`
+([12.6](#126-agregar-un-aviso-o-una-notificación)).
+
 ---
 
 ## 13. Pruebas y calidad
@@ -2090,6 +2320,7 @@ No hay servidor de pruebas: el contrato de ManPower se simula en
 | `vigenciaMarcacionMovil` (en `FakeApiBackend`) | Fecha desde la que las marcas del celular `VALIDA` o `APROBADA` entran en `detalleTramos` con `entradaFuente`/`salidaFuente: 'MOVIL'`; antes solo aparecen en el historial. Las repetidas en 15 minutos cuentan como una. `PENDIENTE` no cuenta hasta `resolver('APROBADA')` y `RECHAZADA` nunca. `dispositivoVinculado: false` simula un empleado sin reloj |
 | `interceptarSiguiente(método, ruta, …)` | Corta una petición **antes** o **después** de guardarla, o retiene su respuesta: escrituras inciertas y respuestas tardías |
 | [`contrato/`](test/support/contrato/) | Ejemplos JSON de los dos contratos, con datos ficticios. [`contrato_test.dart`](test/support/contrato_test.dart) comprueba que los modelos los leen y que el inventario de endpoints sigue completo |
+| [`letra_real.dart`](test/support/letra_real.dart) | No simula nada: carga Roboto para comprobar si algo cabe en la pantalla (la letra de las pruebas es casi el doble de ancha) |
 
 Al agregar un endpoint, se agrega a la vez su ruta aquí, su ejemplo en
 `contrato/` y su fila en el inventario de `contrato_test.dart`.
@@ -2102,6 +2333,9 @@ teléfono. Escribe los tiempos en `build/rendimiento.json`:
 ```powershell
 flutter drive --profile --no-dds --keep-app-running --driver=test_driver/rendimiento_driver.dart --target=integration_test/rendimiento_test.dart --dart-define-from-file=.env -d ID_DEL_DISPOSITIVO
 ```
+
+Si la cuenta no ha visto el tutorial, la prueba responde «Ahora no» y queda
+visto en ese teléfono.
 
 ### 13.3. Escenarios del contrato y regresión
 
@@ -2153,6 +2387,15 @@ consulta y el envío. Las reglas del propio backend falso están en
 | Posición o verificación que caduca mientras se prepara la marca | `features/marcacion_movil/registrar_marcacion_test.dart` |
 | Salir de la app durante el cambio de tema | `core/theme/theme_transition_test.dart` |
 
+| Tutorial | Prueba |
+|---|---|
+| Cuándo se ofrece, se guarda, se reintenta y se retira | `features/tutorial/tutorial_view_model_test.dart` |
+| Recorrido completo, toques bloqueados, atrás, variantes, sin datos, recordatorio, giro, texto ampliado y barra nativa | `app/tutorial_app_test.dart` |
+| Forma y punta del globo, y que cada frase nueva vuelve a salir de la mascota | `shared/globo_mascota_test.dart` |
+| Celular echado y tableta, globo encima de la mascota, tamaño de los botones, contraste en claro y oscuro, lector de pantalla y teclado | `app/tutorial_app_test.dart` |
+| Se ofrece solo: la primera vez, en Inicio, sin hojas, en primer plano, sin cambio de tema, no desde un recordatorio | `app/tutorial_app_test.dart` |
+| Se ofrece después de decidir sobre la huella o el rostro, y nunca bloqueada · bloqueo a mitad del recorrido | `app/acceso_biometrico_app_test.dart` |
+
 | Vacaciones | Prueba |
 |---|---|
 | Cuenta inexistente · saldo cero · saldo negativo | `features/vacaciones/regresion_vacaciones_test.dart` |
@@ -2202,6 +2445,7 @@ Lista única de lo que las pruebas automáticas no pueden confirmar.
 | La identidad del celular sobrevive a actualizar la app (y en iOS, qué pasa al reinstalar) | Quien pruebe en dispositivo |
 | Pulsar un recordatorio con la app abierta, en segundo plano y cerrada, en Android e iOS | Quien pruebe en dispositivo (iOS: Mac / Codemagic) |
 | Fluidez, batería y consumo del GPS (`flutter drive`, 13.2) | Quien pruebe en dispositivo |
+| Tutorial: que aparezca solo tras actualizar desde 1.0.8, fluidez del recorrido, TalkBack y VoiceOver en un celular real y, en iOS 26, que oscurezca la barra nativa y señale bien el "+" | Quien pruebe en dispositivo (iOS: Mac / Codemagic) |
 
 ---
 
@@ -2209,7 +2453,7 @@ Lista única de lo que las pruebas automáticas no pueden confirmar.
 
 ### 14.1. Android
 
-1. Sube la versión en `pubspec.yaml` (por ejemplo `1.0.9+10`). El build
+1. Sube la versión en `pubspec.yaml` (por ejemplo `1.0.10+11`). El build
    siempre debe crecer y ser menor que 1000. Perfil la muestra leyendo `version`.
    El publicador que muestra Perfil es la constante `AppInfo.publisher`
    ([`app_info.dart`](lib/core/config/app_info.dart)); `publish_to` debe
@@ -2276,6 +2520,7 @@ La pantalla de arranque nativa de iOS se explica en
 | Endpoint, permiso o manejo de errores | Este README (sección 9) |
 | Variable de entorno, dependencia relevante | Este README (secciones 2 y 6.6) |
 | Aviso, notificación o id nuevo | Este README (sección 10) |
+| Pasos del tutorial, cuándo se ofrece o `versionTutorial` | Este README (secciones 10.4 y 12.9) |
 | Canal nativo o permiso nuevo | Este README (secciones 8.3 y 12.8) |
 | Biometría, bloqueo o cierre de sesión | Este README (secciones 5.5, 6.2, 6.8 y 6.9) |
 | Escenario nuevo del contrato o validación externa resuelta | Este README (secciones 13.3 y 13.4) |

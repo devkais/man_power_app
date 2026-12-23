@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../../../core/extensions/context_extensions.dart';
 import '../../../../core/theme/tokens/app_spacing.dart';
 import '../../../../shared/domain/avisos/aviso.dart';
+import '../../../../shared/presentation/mascota/globo_mascota.dart';
 import '../bandeja_sheet.dart';
 
 /// Nube de diálogo de la mascota: la frase del aviso, completa.
@@ -17,7 +18,14 @@ class NubeDialogo extends StatelessWidget {
   });
 
   static const int maxLineas = 2;
-  static const double relleno = AppSpacing.md;
+  static const double relleno = AppSpacing.lg;
+  static const double _punto = 8;
+
+  /// Lo que ocupa a lo ancho todo lo que no es la frase.
+  static const double anchoFijo = relleno * 2 + _punto + AppSpacing.sm;
+
+  /// La mascota está debajo, a la derecha.
+  static const double punta = 1;
 
   static TextStyle? estilo(BuildContext context) => context.text.bodyMedium
       ?.copyWith(fontWeight: FontWeight.w600, color: context.colors.onSurface);
@@ -34,8 +42,6 @@ class NubeDialogo extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = context.colors;
-    const radio = Radius.circular(AppRadius.lg);
     return ConstrainedBox(
       constraints: BoxConstraints(maxWidth: ancho),
       child: Semantics(
@@ -44,60 +50,45 @@ class NubeDialogo extends StatelessWidget {
         label: 'Asistente de KAIS: ${aviso.frase}',
         excludeSemantics: !conCerrar,
         onTap: onTap,
-        child: Material(
-          color: colors.surfaceContainerHighest,
-          elevation: 3,
-          shadowColor: const Color(0x40000000),
-          shape: RoundedRectangleBorder(
-            borderRadius: const BorderRadius.only(
-              topLeft: radio,
-              topRight: radio,
-              bottomLeft: radio,
-              bottomRight: Radius.circular(AppRadius.sm / 2),
-            ),
-            side: BorderSide(color: colors.outlineVariant, width: 0.5),
+        child: GloboMascota(
+          punta: punta,
+          elevacion: 3,
+          onTap: onTap,
+          relleno: const EdgeInsets.symmetric(
+            horizontal: relleno,
+            vertical: AppSpacing.md,
           ),
-          clipBehavior: Clip.antiAlias,
-          child: InkWell(
-            onTap: onTap,
-            child: Padding(
-              padding: const EdgeInsets.all(relleno),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Padding(
-                    padding: const EdgeInsets.only(
-                      top: 5,
-                      right: AppSpacing.sm,
-                    ),
-                    child: Container(
-                      width: 8,
-                      height: 8,
-                      decoration: BoxDecoration(
-                        color: colorDeTono(context, aviso.tono),
-                        shape: BoxShape.circle,
-                      ),
-                    ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Padding(
+                padding: const EdgeInsets.only(top: 5, right: AppSpacing.sm),
+                child: Container(
+                  width: _punto,
+                  height: _punto,
+                  decoration: BoxDecoration(
+                    color: colorDeTono(context, aviso.tono),
+                    shape: BoxShape.circle,
                   ),
-                  Flexible(
-                    child: Text(
-                      aviso.frase,
-                      maxLines: maxLineas,
-                      overflow: TextOverflow.ellipsis,
-                      style: estilo(context),
-                    ),
-                  ),
-                  if (conCerrar)
-                    IconButton(
-                      visualDensity: VisualDensity.compact,
-                      tooltip: 'Cerrar',
-                      icon: const Icon(Icons.close_rounded, size: 18),
-                      onPressed: onCerrar,
-                    ),
-                ],
+                ),
               ),
-            ),
+              Flexible(
+                child: Text(
+                  aviso.frase,
+                  maxLines: maxLineas,
+                  overflow: TextOverflow.ellipsis,
+                  style: estilo(context),
+                ),
+              ),
+              if (conCerrar)
+                IconButton(
+                  visualDensity: VisualDensity.compact,
+                  tooltip: 'Cerrar',
+                  icon: const Icon(Icons.close_rounded, size: 18),
+                  onPressed: onCerrar,
+                ),
+            ],
           ),
         ),
       ),

@@ -9,6 +9,8 @@ import 'package:man_power_app/features/avisos/presentation/avisos_providers.dart
 import 'package:man_power_app/features/avisos/presentation/widgets/ejecutar_accion_aviso.dart';
 import 'package:man_power_app/features/avisos/presentation/widgets/mascota_flotante.dart';
 import 'package:man_power_app/shared/domain/avisos/aviso.dart';
+import 'package:man_power_app/shared/presentation/mascota/globo_mascota.dart';
+import 'package:man_power_app/shared/presentation/mascota/mascota_avatar.dart';
 
 import '../../support/reloj_negocio.dart';
 
@@ -135,6 +137,19 @@ void main() {
     expect(c.read(avisosNoLeidosProvider), 1);
     expect(find.text('¡Aprobaron!'), findsNothing);
     await _esperarCierre(tester);
+  });
+
+  testWidgets('habla en un globo encima de su cara', (tester) async {
+    await _montar(tester, avisos: [_aviso('uno')]);
+    final globo = tester.getRect(find.byType(GloboMascota));
+    final cara = tester.getRect(find.byType(MascotaAvatar));
+    expect(globo.bottom, lessThanOrEqualTo(cara.top));
+    expect(
+      globo.right - FormaGlobo.margen,
+      inInclusiveRange(cara.left, cara.right),
+    );
+    await _esperarCierre(tester);
+    expect(find.byType(GloboMascota), findsNothing);
   });
 
   testWidgets('habla una sola vez por visita', (tester) async {

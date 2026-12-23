@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 
 import '../../../core/extensions/context_extensions.dart';
 import '../../../core/theme/tokens/app_spacing.dart';
+import 'globo_mascota.dart';
 import 'mascota_avatar.dart';
 
 /// Mascota viva para Perfil: respira, parpadea y mira; saluda al aparecer y
@@ -37,6 +38,10 @@ class _MascotaInteractivaState extends State<MascotaInteractiva> {
     GestoMascota.timida,
     GestoMascota.pensativa,
   ];
+
+  /// El globo va centrado: la punta sale casi del medio, sobre la cara.
+  static const _punta = -0.2;
+
   static const _duracionGesto = Duration(milliseconds: 1800);
 
   GestoMascota? _gesto;
@@ -99,7 +104,6 @@ class _MascotaInteractivaState extends State<MascotaInteractiva> {
   @override
   Widget build(BuildContext context) {
     final sinAnimacion = MediaQuery.disableAnimationsOf(context);
-    final colors = context.colors;
     final gesto = _gesto;
 
     return Semantics(
@@ -136,38 +140,27 @@ class _MascotaInteractivaState extends State<MascotaInteractiva> {
             ),
             // Lo que dice, encima de la cara.
             Positioned(
-              top: -AppSpacing.xl - AppSpacing.lg,
+              bottom: widget.size - AppSpacing.xs,
               child: AnimatedSwitcher(
-                duration: sinAnimacion ? Duration.zero : AppMotion.surfaceEnter,
-                transitionBuilder: (child, anim) => FadeTransition(
-                  opacity: anim,
-                  child: ScaleTransition(
-                    scale: Tween(begin: 0.85, end: 1.0).animate(anim),
-                    alignment: Alignment.bottomCenter,
-                    child: child,
-                  ),
-                ),
+                duration: sinAnimacion ? Duration.zero : AppMotion.stageEnter,
+                reverseDuration: sinAnimacion
+                    ? Duration.zero
+                    : AppMotion.surfaceExit,
+                transitionBuilder: GloboMascota.transicion(_punta),
                 child: gesto == null
                     ? const SizedBox.shrink()
-                    : Container(
+                    : GloboMascota(
                         key: ValueKey(_toques),
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: AppSpacing.md,
-                          vertical: AppSpacing.xs + 2,
-                        ),
-                        decoration: BoxDecoration(
-                          color: colors.surfaceContainerHighest,
-                          borderRadius: AppRadius.fullAll,
-                          border: Border.all(
-                            color: colors.outlineVariant,
-                            width: 0.5,
-                          ),
+                        punta: _punta,
+                        relleno: const EdgeInsets.symmetric(
+                          horizontal: AppSpacing.lg,
+                          vertical: AppSpacing.sm,
                         ),
                         child: Text(
                           _frase(gesto),
                           maxLines: 1,
                           style: context.text.labelLarge?.copyWith(
-                            color: colors.onSurface,
+                            color: context.colors.onSurface,
                           ),
                         ),
                       ),

@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/notifications/local_notifications.dart';
 import '../../features/auth/public/providers.dart';
 import '../../features/perfil/domain/carga_recordatorio.dart';
+import '../../features/tutorial/public/providers.dart';
 import '../router/app_router.dart';
 import '../router/app_routes.dart';
 
@@ -17,7 +18,8 @@ import '../router/app_routes.dart';
 /// - Sin sesión (vencida, equipo bloqueado, login), con otra cuenta o sin
 ///   empleado vinculado, se descarta.
 /// - Con KAIS bloqueada con huella o rostro, espera al desbloqueo.
-/// - Marcar queda sobre Inicio; si ya está abierta no se apila otra.
+/// - Marcar queda sobre Inicio; si ya está abierta no se apila otra. Si estaba
+///   el tutorial, se cierra.
 final notificationNavigationProvider = Provider<void>((ref) {
   final router = ref.watch(appRouterProvider);
   CargaRecordatorio? pendiente;
@@ -43,6 +45,8 @@ final notificationNavigationProvider = Provider<void>((ref) {
     }
     pendiente = null;
     if (router.marcarAbierta) return;
+    // Marcar es más urgente: el tutorial se cierra, no queda encima.
+    unawaited(ref.read(tutorialViewModelProvider.notifier).interrumpir());
     router.go(AppRoutes.inicio);
     router.abrirMarcar();
   }

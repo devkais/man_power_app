@@ -8,9 +8,11 @@ import '../../../core/utils/business_day.dart';
 import '../../../core/utils/dates.dart';
 import '../../../core/utils/formatters.dart';
 import '../../../core/widgets/widgets.dart';
+import '../../../shared/domain/tutorial/objetivo_tutorial.dart';
 import '../../../shared/presentation/async_value_view.dart';
 import '../../../shared/presentation/empleado_header.dart';
 import '../../../shared/presentation/pagina_sin_empleado.dart';
+import '../../../shared/presentation/tutorial/ancla_tutorial.dart';
 import '../../auth/public/providers.dart';
 import '../domain/asistencia.dart';
 import 'asistencias_providers.dart';
@@ -138,18 +140,22 @@ class _AsistenciasPageState extends ConsumerState<AsistenciasPage> {
                 ],
               ],
             ),
-            SegmentedControl<_Vista>(
-              selected: _vista,
-              onChanged: (v) => setState(() => _vista = v),
-              segments: [
-                const Segment(value: _Vista.jornadas, label: 'Jornadas'),
-                Segment(
-                  value: _Vista.marcaciones,
-                  label: totalMarcaciones == null
-                      ? 'Marcaciones'
-                      : 'Marcaciones ($totalMarcaciones)',
-                ),
-              ],
+            AnclaTutorial(
+              objetivo: ObjetivoTutorial.selectorAsistencias,
+              radio: AppRadius.base,
+              child: SegmentedControl<_Vista>(
+                selected: _vista,
+                onChanged: (v) => setState(() => _vista = v),
+                segments: [
+                  const Segment(value: _Vista.jornadas, label: 'Jornadas'),
+                  Segment(
+                    value: _Vista.marcaciones,
+                    label: totalMarcaciones == null
+                        ? 'Marcaciones'
+                        : 'Marcaciones ($totalMarcaciones)',
+                  ),
+                ],
+              ),
             ),
             // La carga y el error del reporte ya se ven arriba.
             if (_vista == _Vista.jornadas)

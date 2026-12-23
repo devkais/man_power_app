@@ -26,7 +26,18 @@ void main() {
     for (var i = 0; i < 30 && find.text('Hoy').evaluate().isEmpty; i++) {
       await esperar(tester, 500);
     }
-    expect(find.text('Hoy'), findsOneWidget, reason: 'Requiere sesión guardada');
+    expect(
+      find.text('Hoy'),
+      findsOneWidget,
+      reason: 'Requiere sesión guardada',
+    );
+
+    // Una cuenta que no lo ha visto recibe el tutorial, que tapa la app.
+    await esperar(tester, 2000);
+    if (find.text('Ahora no').evaluate().isNotEmpty) {
+      await tester.tap(find.text('Ahora no'));
+      await esperar(tester, 500);
+    }
 
     await tester.tap(find.text('Vacaciones').last);
     await esperar(tester, 2500);

@@ -1,7 +1,7 @@
 name: man_power_app
 description: "KAIS Bienestar Laboral - app de autoservicio para empleados."
 publish_to: 'none'
-version: 1.0.8+9
+version: 1.0.9+10
 
 environment:
   sdk: ^3.13.0
@@ -27,6 +27,7 @@ dependencies:
   native_glass_navbar:
     path: packages/native_glass_navbar
   shared_preferences: ^2.5.6
+  showcaseview: 5.1.0
   timezone: ^0.11.2
   uuid: ^4.5.1
 

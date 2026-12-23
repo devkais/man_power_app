@@ -6,10 +6,12 @@ import '../../../core/extensions/context_extensions.dart';
 import '../../../core/theme/tokens/app_spacing.dart';
 import '../../../core/utils/formatters.dart';
 import '../../../core/widgets/widgets.dart';
+import '../../../shared/domain/tutorial/objetivo_tutorial.dart';
 import '../../../shared/presentation/empleado_header.dart';
 import '../../../shared/presentation/mascota/mascota_avatar.dart';
 import '../../../shared/presentation/mascota/mascota_interactiva.dart';
 import '../../../shared/presentation/mascota/vuelo_mascota.dart';
+import '../../../shared/presentation/tutorial/ancla_tutorial.dart';
 import '../../actualizacion/presentation/actualizacion_providers.dart';
 import '../../actualizacion/presentation/actualizacion_view_model.dart';
 import '../../actualizacion/presentation/actualizar_sheet.dart';
@@ -20,6 +22,7 @@ import '../../auth/public/providers.dart';
 import '../../auth/public/ui.dart';
 import '../../avisos/presentation/avisos_providers.dart';
 import '../../avisos/presentation/bandeja_sheet.dart';
+import '../../tutorial/public/providers.dart';
 import '../../vacaciones/public/providers.dart';
 import 'recordatorios_sync.dart';
 import 'recordatorios_view_model.dart';
@@ -95,14 +98,19 @@ class _Encabezado extends ConsumerWidget {
 
     return Padding(
       // Espacio para lo que dice la mascota encima de su cara.
-      padding: const EdgeInsets.only(top: AppSpacing.xl + AppSpacing.lg),
+      padding: EdgeInsets.only(
+        top: AppSpacing.xl + MediaQuery.textScalerOf(context).scale(20),
+      ),
       child: Column(
         children: [
           // Tu mascota: la misma cara que te avisa en el resto de la app.
           // Viva: respira, saluda y reacciona al tocarla.
-          // Mientras llega volando desde abajo, aquí no se muestra.
+          // Mientras llega volando desde abajo, o guía el tutorial, aquí no se
+          // muestra.
           Opacity(
-            opacity: ref.watch(vueloMascotaProvider) == VueloMascota.haciaPerfil
+            opacity:
+                ref.watch(vueloMascotaProvider) == VueloMascota.haciaPerfil ||
+                    ref.watch(tutorialViewModelProvider.select((s) => s.activo))
                 ? 0
                 : 1,
             child: KeyedSubtree(
@@ -164,21 +172,24 @@ class _Preferencias extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return const GroupedList(
-      header: 'Preferencias',
-      children: [
-        FilaAccesoBiometrico(),
-        GroupedTile(
-          icon: Icons.dark_mode_outlined,
-          title: 'Modo oscuro',
-          trailing: ThemeToggle(withIcons: false),
-        ),
-      ],
+    return const AnclaTutorial(
+      objetivo: ObjetivoTutorial.preferencias,
+      child: GroupedList(
+        header: 'Preferencias',
+        children: [
+          FilaAccesoBiometrico(),
+          GroupedTile(
+            icon: Icons.dark_mode_outlined,
+            title: 'Modo oscuro',
+            trailing: ThemeToggle(withIcons: false),
+          ),
+        ],
+      ),
     );
   }
 }
 
-/// Bandeja de avisos y preferencia de la mascota flotante.
+/// Bandeja de avisos, preferencia de la mascota flotante y tutorial.
 class _Asistente extends ConsumerWidget {
   const _Asistente();
 
@@ -213,6 +224,15 @@ class _Asistente extends ConsumerWidget {
             onChanged: (v) =>
                 ref.read(mostrarMascotaProvider.notifier).cambiar(v),
           ),
+        ),
+        GroupedTile(
+          icon: Icons.explore_outlined,
+          title: 'Ver tutorial',
+          trailing: Icon(
+            Icons.chevron_right_rounded,
+            color: colors.onSurfaceVariant,
+          ),
+          onTap: ref.read(tutorialViewModelProvider.notifier).repetir,
         ),
       ],
     );

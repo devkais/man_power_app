@@ -1,7 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../../core/theme/tokens/app_spacing.dart';
 import '../../../../core/widgets/widgets.dart';
+import '../../../../shared/domain/tutorial/objetivo_tutorial.dart';
+import '../../../../shared/presentation/tutorial/ancla_tutorial.dart';
 import '../avisos_providers.dart';
 import '../bandeja_sheet.dart';
 import 'mascota_flotante.dart';
@@ -20,14 +23,18 @@ class CampanaAvisos extends ConsumerWidget {
       child: Stack(
         clipBehavior: Clip.none,
         children: [
-          CircleIconButton(
-            icon: noLeidos > 0
-                ? Icons.notifications_active_outlined
-                : Icons.notifications_none_rounded,
-            semanticLabel: noLeidos == 0
-                ? 'Avisos, sin avisos nuevos'
-                : 'Avisos, $noLeidos sin leer',
-            onPressed: () => showBandejaAvisos(context),
+          AnclaTutorial(
+            objetivo: ObjetivoTutorial.campanaAvisos,
+            radio: AppRadius.xl,
+            child: CircleIconButton(
+              icon: noLeidos > 0
+                  ? Icons.notifications_active_outlined
+                  : Icons.notifications_none_rounded,
+              semanticLabel: noLeidos == 0
+                  ? 'Avisos, sin avisos nuevos'
+                  : 'Avisos, $noLeidos sin leer',
+              onPressed: () => showBandejaAvisos(context),
+            ),
           ),
           if (noLeidos > 0)
             Positioned(

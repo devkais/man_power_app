@@ -94,6 +94,7 @@ class Celular {
     void Function()? recargar,
     SessionRestoreLock? senal,
     LocalNotifications notificaciones = const SilentLocalNotifications(),
+    bool tutorialAutomatico = false,
   }) async {
     BusinessClock.nowUtc = () => DateTime.utc(2026, 12, 8, 15);
     // Al reabrir, las preferencias se releen de lo guardado.
@@ -108,6 +109,7 @@ class Celular {
       prefs: prefs,
       config: const AppConfig(apiBaseUrl: 'https://test.local/api'),
       info: const AppInfo(version: '1.0.7'),
+      tutorialAutomatico: tutorialAutomatico,
     );
     // La señal de restauración es el segundo override de `appOverrides`.
     if (senal != null) {

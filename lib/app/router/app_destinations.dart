@@ -9,7 +9,7 @@ import 'app_routes.dart';
 
 /// Pestaña de la barra de navegación inferior.
 class AppDestination {
-  const AppDestination({
+  AppDestination({
     required this.path,
     required this.label,
     required this.icon,
@@ -28,6 +28,9 @@ class AppDestination {
   final String simbolo;
   final String simboloSeleccionado;
   final WidgetBuilder builder;
+
+  /// La página de la pestaña, para desplazarla desde el tutorial.
+  final raiz = GlobalKey();
 }
 
 void _marcar(BuildContext context) => GoRouter.of(context).abrirMarcar();

@@ -6,9 +6,11 @@ import '../../../core/theme/tokens/app_spacing.dart';
 import '../../../core/utils/business_clock.dart';
 import '../../../core/utils/formatters.dart';
 import '../../../core/widgets/widgets.dart';
+import '../../../shared/domain/tutorial/objetivo_tutorial.dart';
 import '../../../shared/presentation/async_value_view.dart';
 import '../../../shared/presentation/empleado_header.dart';
 import '../../../shared/presentation/pagina_sin_empleado.dart';
+import '../../../shared/presentation/tutorial/ancla_tutorial.dart';
 import '../../auth/public/domain.dart';
 import '../../auth/public/providers.dart';
 import '../domain/vacaciones.dart';
@@ -192,43 +194,46 @@ class _Saldo extends StatelessWidget {
           ),
         ),
         const SizedBox(height: AppSpacing.lg),
-        Row(
-          crossAxisAlignment: CrossAxisAlignment.end,
-          children: [
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    Fmt.dias(saldo.saldo),
-                    style: context.text.displayMedium?.copyWith(
-                      color: saldo.saldo < 0 ? colors.error : colors.primary,
-                      fontFeatures: const [FontFeature.tabularFigures()],
+        AnclaTutorial(
+          objetivo: ObjetivoTutorial.saldoVacaciones,
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      Fmt.dias(saldo.saldo),
+                      style: context.text.displayMedium?.copyWith(
+                        color: saldo.saldo < 0 ? colors.error : colors.primary,
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
                     ),
-                  ),
-                  const SizedBox(height: AppSpacing.xs),
-                  Text(
-                    'Saldo de ${Fmt.number(saldo.anual)} asignados',
-                    style: context.text.bodyMedium?.copyWith(
-                      color: colors.onSurfaceVariant,
+                    const SizedBox(height: AppSpacing.xs),
+                    Text(
+                      'Saldo de ${Fmt.number(saldo.anual)} asignados',
+                      style: context.text.bodyMedium?.copyWith(
+                        color: colors.onSurfaceVariant,
+                      ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
-            ),
-            const SizedBox(width: AppSpacing.md),
-            StatValue(
-              value: Fmt.number(saldo.pendientes),
-              label: 'Pedido',
-              crossAxisAlignment: CrossAxisAlignment.end,
-            ),
-            const SizedBox(width: AppSpacing.xl),
-            StatValue(
-              value: Fmt.number(saldo.anual),
-              label: 'Anual',
-              crossAxisAlignment: CrossAxisAlignment.end,
-            ),
-          ],
+              const SizedBox(width: AppSpacing.md),
+              StatValue(
+                value: Fmt.number(saldo.pendientes),
+                label: 'Pedido',
+                crossAxisAlignment: CrossAxisAlignment.end,
+              ),
+              const SizedBox(width: AppSpacing.xl),
+              StatValue(
+                value: Fmt.number(saldo.anual),
+                label: 'Anual',
+                crossAxisAlignment: CrossAxisAlignment.end,
+              ),
+            ],
+          ),
         ),
         const SizedBox(height: AppSpacing.md),
         ClipRRect(

@@ -11,9 +11,11 @@ import '../../../core/utils/business_day.dart';
 import '../../../core/utils/dates.dart';
 import '../../../core/utils/formatters.dart';
 import '../../../core/widgets/widgets.dart';
+import '../../../shared/domain/tutorial/objetivo_tutorial.dart';
 import '../../../shared/presentation/async_value_view.dart';
 import '../../../shared/presentation/empleado_header.dart';
 import '../../../shared/presentation/refrescar.dart';
+import '../../../shared/presentation/tutorial/ancla_tutorial.dart';
 import '../../asistencias/public/domain.dart';
 import '../../asistencias/public/providers.dart';
 import '../../asistencias/public/ui.dart';
@@ -149,49 +151,57 @@ class _JornadaHoySection extends ConsumerWidget {
     final dia = j?.dia;
     final aviso = _aviso(jornada);
 
-    return _TarjetaHoy(
-      children: [
-        TapScale(
-          onTap: dia == null
-              ? null
-              : () => showDetalleJornadaSheet(context, dia),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              _TituloHoy(estado: j?.estado),
-              const SizedBox(height: AppSpacing.lg),
-              if (j != null)
-                // Contador, porcentaje, línea de tiempo y colores dependen
-                // de la hora: se recalculan al cambiar cada minuto.
-                _CadaMinuto(
-                  builder: (ahora) => _Jornada(j: j, ahora: ahora),
-                )
-              else if (jornada.hasError)
-                Text(
-                  '—',
-                  semanticsLabel: 'Tiempo trabajado hoy sin información',
-                  style: context.text.displayMedium,
-                )
-              else
-                const Center(child: CircularProgressIndicator.adaptive()),
-            ],
+    return AnclaTutorial(
+      objetivo: ObjetivoTutorial.tarjetaHoy,
+      radio: AppRadius.xl,
+      child: _TarjetaHoy(
+        children: [
+          TapScale(
+            onTap: dia == null
+                ? null
+                : () => showDetalleJornadaSheet(context, dia),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                _TituloHoy(estado: j?.estado),
+                const SizedBox(height: AppSpacing.lg),
+                if (j != null)
+                  // Contador, porcentaje, línea de tiempo y colores dependen
+                  // de la hora: se recalculan al cambiar cada minuto.
+                  _CadaMinuto(
+                    builder: (ahora) => _Jornada(j: j, ahora: ahora),
+                  )
+                else if (jornada.hasError)
+                  Text(
+                    '—',
+                    semanticsLabel: 'Tiempo trabajado hoy sin información',
+                    style: context.text.displayMedium,
+                  )
+                else
+                  const Center(child: CircularProgressIndicator.adaptive()),
+              ],
+            ),
           ),
-        ),
-        if (aviso != null) ...[
-          const SizedBox(height: AppSpacing.sm),
-          AvisoReintentar(
-            texto: aviso,
-            onRetry: ref.read(refrescarAsistenciasProvider),
+          if (aviso != null) ...[
+            const SizedBox(height: AppSpacing.sm),
+            AvisoReintentar(
+              texto: aviso,
+              onRetry: ref.read(refrescarAsistenciasProvider),
+            ),
+          ],
+          const SizedBox(height: AppSpacing.lg),
+          AnclaTutorial(
+            objetivo: ObjetivoTutorial.marcarAsistencia,
+            radio: AppRadius.xl,
+            child: PrimaryButton(
+              label: 'Marcar asistencia',
+              icon: Icons.smartphone_rounded,
+              size: ButtonSize.compact,
+              onPressed: () => marcarAsistencia(context),
+            ),
           ),
         ],
-        const SizedBox(height: AppSpacing.lg),
-        PrimaryButton(
-          label: 'Marcar asistencia',
-          icon: Icons.smartphone_rounded,
-          size: ButtonSize.compact,
-          onPressed: () => marcarAsistencia(context),
-        ),
-      ],
+      ),
     );
   }
 

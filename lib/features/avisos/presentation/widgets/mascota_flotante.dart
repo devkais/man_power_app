@@ -9,7 +9,10 @@ import '../../../../core/extensions/context_extensions.dart';
 import '../../../../core/theme/tokens/app_spacing.dart';
 import '../../../../core/widgets/widgets.dart';
 import '../../../../shared/domain/avisos/aviso.dart';
+import '../../../../shared/domain/tutorial/objetivo_tutorial.dart';
+import '../../../../shared/presentation/mascota/globo_mascota.dart';
 import '../../../../shared/presentation/mascota/mascota_avatar.dart';
+import '../../../../shared/presentation/tutorial/ancla_tutorial.dart';
 import '../avisos_providers.dart';
 import '../bandeja_sheet.dart';
 import 'nube_dialogo.dart';
@@ -26,6 +29,8 @@ class MascotaFlotante extends ConsumerStatefulWidget {
     required this.semilla,
     required this.visible,
     this.derecha = AppSpacing.md,
+    this.callada = false,
+    this.gesto,
   });
 
   /// Tamaño de la cara (el botón mide [tamano] + borde, ≥ 48 de área táctil).
@@ -39,6 +44,12 @@ class MascotaFlotante extends ConsumerStatefulWidget {
 
   /// Separación desde el borde derecho (para quedar sobre Perfil).
   final double derecha;
+
+  /// Se ve, pero no dice los avisos: esperan a que vuelva a hablar.
+  final bool callada;
+
+  /// Lo pone el tutorial al señalarla.
+  final GestoMascota? gesto;
 
   @override
   ConsumerState<MascotaFlotante> createState() => _MascotaFlotanteState();
@@ -75,7 +86,8 @@ class _MascotaFlotanteState extends ConsumerState<MascotaFlotante> {
   @override
   void didUpdateWidget(MascotaFlotante old) {
     super.didUpdateWidget(old);
-    if (widget.visible && !old.visible) _intentarHablarLuego();
+    final habla = widget.visible && !widget.callada;
+    if (habla && (!old.visible || old.callada)) _intentarHablarLuego();
     if (!widget.visible && old.visible) _callar();
   }
 
@@ -91,7 +103,7 @@ class _MascotaFlotanteState extends ConsumerState<MascotaFlotante> {
       WidgetsBinding.instance.addPostFrameCallback((_) => _intentarHablar());
 
   void _intentarHablar() {
-    if (!mounted || !widget.visible) return;
+    if (!mounted || !widget.visible || widget.callada) return;
     final nube = ref.read(nubeProvider.notifier);
     if (ref.read(nubeProvider) != null) return;
     final aviso = nube.candidato();
@@ -118,7 +130,7 @@ class _MascotaFlotanteState extends ConsumerState<MascotaFlotante> {
   }
 
   double _anchoNube(BuildContext context) =>
-      math.min(MediaQuery.sizeOf(context).width * 0.7, 280);
+      math.min(MediaQuery.sizeOf(context).width * 0.78, 300);
 
   /// ¿La frase entra completa en la nube (máx. 2 líneas) con el texto actual?
   bool _cabe(String frase) {
@@ -127,7 +139,7 @@ class _MascotaFlotanteState extends ConsumerState<MascotaFlotante> {
       maxLines: NubeDialogo.maxLineas,
       textDirection: Directionality.of(context),
       textScaler: MediaQuery.textScalerOf(context),
-    )..layout(maxWidth: _anchoNube(context) - NubeDialogo.relleno * 2);
+    )..layout(maxWidth: _anchoNube(context) - NubeDialogo.anchoFijo);
     final cabe = !pintor.didExceedMaxLines;
     pintor.dispose();
     return cabe;
@@ -164,7 +176,8 @@ class _MascotaFlotanteState extends ConsumerState<MascotaFlotante> {
                 semilla: widget.semilla,
                 size: MascotaFlotante.tamano + 6,
                 tono: hablando?.tono,
-                animada: _animada,
+                gesto: widget.gesto,
+                animada: _animada || widget.gesto != null,
               ),
               if (noLeidos > 0)
                 Positioned(
@@ -180,30 +193,28 @@ class _MascotaFlotanteState extends ConsumerState<MascotaFlotante> {
 
     return Padding(
       padding: EdgeInsets.only(right: widget.derecha),
-      child: Row(
+      child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.end,
         children: [
           AnimatedSwitcher(
-            duration: sinAnimacion ? Duration.zero : AppMotion.surfaceEnter,
+            duration: sinAnimacion ? Duration.zero : AppMotion.stageEnter,
             reverseDuration: sinAnimacion
                 ? Duration.zero
                 : AppMotion.surfaceExit,
-            transitionBuilder: (child, anim) => FadeTransition(
-              opacity: anim,
-              child: ScaleTransition(
-                scale: Tween(begin: 0.9, end: 1.0).animate(anim),
-                alignment: Alignment.bottomRight,
-                child: child,
-              ),
+            layoutBuilder: (actual, previos) => Stack(
+              alignment: Alignment.bottomRight,
+              children: [...previos, ?actual],
             ),
+            transitionBuilder: GloboMascota.transicion(NubeDialogo.punta),
             child: hablando == null
                 ? const SizedBox.shrink()
                 : Padding(
                     key: ValueKey(hablando.id),
+                    // La punta queda sobre el centro de la cara.
                     padding: const EdgeInsets.only(
-                      right: AppSpacing.xs,
-                      bottom: MascotaFlotante.tamano * 0.55,
+                      right: (MascotaFlotante.tamano + 6) / 2 - 4,
+                      bottom: AppSpacing.xs,
                     ),
                     child: NubeDialogo(
                       aviso: hablando,
@@ -214,7 +225,10 @@ class _MascotaFlotanteState extends ConsumerState<MascotaFlotante> {
                     ),
                   ),
           ),
-          cara,
+          AnclaTutorial(
+            objetivo: ObjetivoTutorial.mascotaFlotante,
+            child: cara,
+          ),
         ],
       ),
     );

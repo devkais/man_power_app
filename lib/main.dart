@@ -25,7 +25,11 @@ Future<void> main() async {
 
   runApp(
     ProviderScope(
-      overrides: appOverrides(prefs: prefs, info: info),
+      overrides: appOverrides(
+        prefs: prefs,
+        info: info,
+        tutorialAutomatico: true,
+      ),
       retry: reintentoLectura,
       child: const ThemeTransitionHost(child: KaisApp()),
     ),

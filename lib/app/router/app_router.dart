@@ -63,7 +63,8 @@ final appRouterProvider = Provider<GoRouter>((ref) {
               routes: [
                 GoRoute(
                   path: d.path,
-                  builder: (context, _) => d.builder(context),
+                  builder: (context, _) =>
+                      KeyedSubtree(key: d.raiz, child: d.builder(context)),
                 ),
               ],
             ),

@@ -472,7 +472,7 @@ import
     );
   });
 
-  // ── Reglas específicas de avisos y mascota ──────────────────────────────
+  // ── Reglas específicas de avisos, mascota y tutorial ────────────────────
 
   List<String> violacionesEn(String carpeta, bool Function(String) prohibido) =>
       [
@@ -482,8 +482,14 @@ import
               if (prohibido(i)) '$origen → $i',
       ];
 
-  test('shared/ de avisos y mascota no depende de features/ ni de app/', () {
-    for (final c in ['shared/domain/avisos', 'shared/presentation/mascota']) {
+  test('shared/ de avisos, mascota y tutorial no depende de features/ ni de '
+      'app/', () {
+    for (final c in [
+      'shared/domain/avisos',
+      'shared/domain/tutorial',
+      'shared/presentation/mascota',
+      'shared/presentation/tutorial',
+    ]) {
       expect(
         violacionesEn(
           c,
@@ -503,6 +509,31 @@ import
             (i.startsWith('features/') && !i.startsWith('features/avisos/')),
       ),
       isEmpty,
+    );
+  });
+
+  test('el tutorial no conoce las pantallas que señala', () {
+    expect(
+      violacionesEn(
+        'features/tutorial',
+        (i) =>
+            i.startsWith('app/') ||
+            (i.startsWith('features/') &&
+                !i.startsWith('features/tutorial/') &&
+                !i.startsWith('features/auth/public/') &&
+                !i.startsWith('features/avisos/')),
+      ),
+      isEmpty,
+    );
+  });
+
+  test('solo foco_tutorial.dart importa showcaseview', () {
+    expect(
+      [
+        for (final MapEntry(key: origen, value: imports) in proyecto.entries)
+          if (imports.any((i) => i.startsWith('package:showcaseview/'))) origen,
+      ],
+      ['features/tutorial/presentation/widgets/foco_tutorial.dart'],
     );
   });
 

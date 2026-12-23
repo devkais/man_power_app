@@ -154,6 +154,8 @@ simulador con iOS 26 o superior. Después de cualquier cambio:
 - [ ] La transición de tema no deja la barra mal dibujada ni cambia de
       pestaña.
 - [ ] La mascota sigue sobre Perfil y su vuelo a Perfil funciona.
+- [ ] Perfil → «Ver tutorial»: la barra se oscurece con el resto y, en el paso
+      4, el círculo iluminado queda sobre el "+".
 - [ ] Equipos con y sin indicador de inicio (distintas zonas seguras).
 - [ ] En iOS anterior a 26 y en Android aparece la barra de Flutter.
 - [ ] VoiceOver lee y activa cada elemento.
